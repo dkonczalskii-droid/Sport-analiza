@@ -1,0 +1,115 @@
+"""Generuje docs/index.html – jeden plik z danymi w środku, publikowany przez GitHub Pages."""
+import json
+import re
+import unicodedata
+from datetime import timedelta
+from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
+from .model import outcome, score_probs
+
+
+def _norm(name):
+    s = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"\b(fc|cf|afc|ac|as|sc|ssc|ud|cd|rc|sv|vfl|vfb|tsg|1\.|de|club|calcio|football)\b", " ", s)
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def _injuries_by_team(con, teams):
+    rows = con.execute("SELECT * FROM injuries ORDER BY fixture_date").fetchall()
+    out = {}
+    for tid, t in teams.items():
+        keys = {_norm(t["name"]), _norm(t["short_name"])} - {""}
+        seen = set()
+        for r in rows:
+            n = _norm(r["team_name"])
+            if n and any(n == k or n in k or k in n for k in keys) and r["player"] not in seen:
+                seen.add(r["player"])
+                out.setdefault(tid, []).append({"player": r["player"], "type": r["type"], "reason": r["reason"]})
+    return out
+
+
+def _standings(matches, teams):
+    table = {}
+    for m in matches:
+        for tid, gf, ga in ((m["home_id"], m["home_goals"], m["away_goals"]),
+                            (m["away_id"], m["away_goals"], m["home_goals"])):
+            r = table.setdefault(tid, {"team": tid, "p": 0, "w": 0, "d": 0, "l": 0, "gf": 0, "ga": 0, "pts": 0, "form": []})
+            r["p"] += 1; r["gf"] += gf; r["ga"] += ga
+            res = "W" if gf > ga else ("D" if gf == ga else "L")
+            r[res.lower()] += 1; r["pts"] += {"W": 3, "D": 1, "L": 0}[res]
+            r["form"].append(res)
+    rows = sorted(table.values(), key=lambda r: (-r["pts"], -(r["gf"] - r["ga"]), -r["gf"]))
+    for r in rows:
+        r["form"] = "".join(r["form"][-5:])
+    return rows
+
+
+def build(con, model, backtest, now):
+    teams = {r["id"]: dict(r) for r in con.execute("SELECT * FROM teams")}
+    wx = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM weather")}
+    preds = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM predictions")}
+    inj = _injuries_by_team(con, teams)
+    team_out = {tid: {"name": t["short_name"] or t["name"], "crest": t["crest"]} for tid, t in teams.items()}
+
+    def match_row(m):
+        d = {"id": m["id"], "comp": m["competition"], "date": m["utc_date"], "status": m["status"],
+             "home": m["home_id"], "away": m["away_id"], "hg": m["home_goals"], "ag": m["away_goals"],
+             "md": m["matchday"]}
+        if m["id"] in preds:
+            p = preds[m["id"]]
+            d["pred"] = {k: p[k] for k in ("p_home", "p_draw", "p_away", "exp_home", "exp_away",
+                                           "p_over25", "p_btts", "top_score")}
+        if m["id"] in wx:
+            w = wx[m["id"]]
+            d["wx"] = {k: w[k] for k in ("temp_c", "precip_mm", "wind_kmh", "weather_code", "kind")}
+        return d
+
+    upcoming = [match_row(m) for m in con.execute(
+        """SELECT * FROM matches WHERE status IN ('SCHEDULED','TIMED','IN_PLAY','PAUSED')
+           AND utc_date < ? AND utc_date > ? ORDER BY utc_date""",
+        (iso(now + timedelta(days=UPCOMING_DAYS)), iso(now - timedelta(hours=3))))]
+    for u in upcoming:
+        u["inj_home"] = inj.get(u["home"], [])
+        u["inj_away"] = inj.get(u["away"], [])
+    results = [match_row(m) for m in con.execute(
+        """SELECT * FROM matches WHERE status='FINISHED' AND utc_date > ? ORDER BY utc_date DESC""",
+        (iso(now - timedelta(days=10)),))]
+
+    # skuteczność prognoz zapisanych przed meczem (na żywo, nie backtest)
+    live = {"n": 0, "log_loss": 0.0, "brier": 0.0, "hits": 0}
+    for m in con.execute("""SELECT m.home_goals hg, m.away_goals ag, p.* FROM predictions p
+                            JOIN matches m ON m.id=p.match_id WHERE m.status='FINISHED'"""):
+        probs, r = [m["p_home"], m["p_draw"], m["p_away"]], outcome(m["hg"], m["ag"])
+        ll, br = score_probs(probs, r)
+        live["n"] += 1; live["log_loss"] += ll; live["brier"] += br
+        live["hits"] += int(max(range(3), key=lambda i: probs[i]) == r)
+    if live["n"]:
+        for k in ("log_loss", "brier"):
+            live[k] /= live["n"]
+        live["accuracy"] = live["hits"] / live["n"]
+
+    ratings = model.ratings()
+    leagues = {}
+    for code, lg in LEAGUES.items():
+        season = con.execute("SELECT MAX(season) s FROM matches WHERE competition=?", (code,)).fetchone()["s"]
+        if season is None:
+            continue
+        ms = [dict(r) for r in con.execute(
+            """SELECT * FROM matches WHERE competition=? AND season=? AND status='FINISHED'
+               AND home_goals IS NOT NULL""", (code, season))]
+        ids = {i for r in con.execute("SELECT home_id, away_id FROM matches WHERE competition=? AND season=?",
+                                      (code, season)) for i in r}
+        leagues[code] = {
+            "name": lg["name"], "season": season,
+            "table": [] if code == "CL" else _standings(ms, teams),
+            "ratings": sorted(({"team": t, **ratings[t]} for t in ids if t in ratings),
+                              key=lambda r: r["xg_against"] - r["xg_for"]),
+        }
+
+    payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
+               "upcoming": upcoming, "results": results, "backtest": backtest, "live": live,
+               "model": {"mu": model.mu, "home_adv": model.home_adv}}
+    DOCS_DIR.mkdir(exist_ok=True)
+    template = (DOCS_DIR.parent / "sportdata" / "dashboard_template.html").read_text(encoding="utf-8")
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    (DOCS_DIR / "index.html").write_text(template.replace("/*__DATA__*/null", data), encoding="utf-8")
+    return f"{len(upcoming)} nadchodzących, {len(results)} wyników → docs/index.html"

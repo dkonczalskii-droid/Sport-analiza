@@ -1,0 +1,65 @@
+name: Codzienna aktualizacja
+
+on:
+  schedule:
+    - cron: "17 5 * * *"    # ok. 6:17 czasu polskiego – wyniki z nocy + prognozy
+    - cron: "43 22 * * *"   # ok. 23:43 – wyniki wieczornych meczów
+  workflow_dispatch:          # przycisk "Run workflow" (też z iPada)
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: Pobierz bazę z gałęzi "data"
+        run: |
+          if git fetch --depth=1 origin data; then
+            git show origin/data:sport.db > data/sport.db
+            ls -lh data/sport.db
+          else
+            echo "Pierwszy przebieg – baza zostanie utworzona."
+          fi
+
+      - name: Pobierz dane, przelicz model, zbuduj dashboard
+        env:
+          FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
+          APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
+        run: python -m sportdata.run
+
+      - name: Zapisz bazę na gałęzi "data" (bez historii – repo nie puchnie)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/out && cp data/sport.db /tmp/out/ && cd /tmp/out
+          git init -q -b data
+          git add sport.db
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" \
+            commit -q -m "Dane $(date -u +%F_%H:%M)"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" data
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
