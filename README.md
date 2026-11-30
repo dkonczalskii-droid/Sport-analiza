@@ -28,6 +28,7 @@ Listę zmieniasz w `sportdata/config.py`.
 5. **Strona.** W **Settings → Pages → Build and deployment → Source** wybierz **GitHub Actions**.
 6. **Pierwsze uruchomienie.** Stuknij **Actions → Codzienna aktualizacja → Run workflow**. Pierwszy przebieg trwa ok. 5 minut, bo pobiera też poprzedni sezon jako historię dla modelu.
 7. **Adres strony.** Znajdziesz go w **Settings → Pages**, np. `https://twoj-login.github.io/sport-analiza/`. Otwórz go w Safari, stuknij **Udostępnij → Do ekranu początkowego**, a dashboard będzie działał jak aplikacja.
+   Dostaje własną ikonę, otwiera się na pełnym ekranie bez paska Safari i działa bez internetu (pokazuje ostatnio pobrane dane). Przycisk **↻** w prawym górnym rogu wczytuje najnowszą wersję. Na iPadzie robisz to samo; mecze układają się w 2 kolumny w pionie i 3 w poziomie, a tabele lig stoją obok siebie.
 
 Potem wszystko dzieje się samo: aktualizacja ok. 6:17 i 23:43 czasu polskiego.
 Jeśli przebieg się nie uda, GitHub wyśle Ci maila.
