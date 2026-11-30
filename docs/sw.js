@@ -1,11 +1,12 @@
 // Service worker Sport Analiza: działanie offline z ostatnimi pobranymi danymi.
 // Strona (index.html) – najpierw sieć, a bez internetu wersja z pamięci.
 // Herby klubów – z pamięci, odświeżane w tle.
-const VERSION = "v1";
+const VERSION = "v2";
 const APP = `sa-app-${VERSION}`;
 const IMG = `sa-img-${VERSION}`;
 const SHELL = ["./", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png",
-               "icons/apple-touch-icon.png", "icons/favicon-32.png"];
+               "icons/apple-touch-icon.png", "icons/apple-touch-icon-152.png",
+               "icons/apple-touch-icon-167.png", "icons/favicon-32.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -10,7 +10,7 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   (https://dkonczalskii-droid.github.io/Sport-analiza/).
 - Baza SQLite **nie jest w gałęzi main**. Leży na gałęzi `data` (plik `sport.db`, force-push bez historii).
   Lokalnie: `git fetch origin data && git show origin/data:sport.db > data/sport.db`.
-- Aplikacja na telefon (PWA): stałe pliki w `docs/` (commitowane: `manifest.webmanifest`, `sw.js`, `icons/`),
+- Aplikacja na iPhone i iPad (PWA): stałe pliki w `docs/` (commitowane: `manifest.webmanifest`, `sw.js`, `icons/`),
   generowany jest tylko `docs/index.html`. Workflow publikuje cały katalog `docs/`. Źródło ikony: `docs/icons/icon.svg`.
   Przy zmianie listy plików w `sw.js` podbij `VERSION`.
 - Sekrety w GitHub Actions: `FOOTBALL_DATA_TOKEN` (wymagany), `APIFOOTBALL_KEY` (opcjonalny, kontuzje – nieustawiony).
