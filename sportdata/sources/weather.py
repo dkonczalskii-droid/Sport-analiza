@@ -34,7 +34,7 @@ def _om_city(name, country):
     return None
 
 
-def geocode_teams(con, limit=60):
+def geocode_teams(con, limit=250):
     overrides = {}
     if VENUES_OVERRIDE.exists():
         overrides = json.loads(VENUES_OVERRIDE.read_text(encoding="utf-8"))
