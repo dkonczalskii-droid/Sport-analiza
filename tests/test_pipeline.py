@@ -43,6 +43,12 @@ def test_all():
     out = dashboard.build(con, m, bt, now)
     html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     assert "/*__DATA__*/null" not in html and "Jan Kowalski" in html
+    # aplikacja na telefon (PWA): pliki muszą leżeć w docs/, bo workflow publikuje cały katalog
+    assert 'rel="manifest"' in html and 'rel="apple-touch-icon"' in html and "sw.js" in html
+    import json
+    man = json.loads((ROOT / "docs" / "manifest.webmanifest").read_text(encoding="utf-8"))
+    for f in ["sw.js", "icons/apple-touch-icon.png"] + [i["src"] for i in man["icons"]]:
+        assert (ROOT / "docs" / f).is_file(), f
     print(out)
 
 
