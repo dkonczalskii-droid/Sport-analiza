@@ -55,6 +55,12 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 - Value = prognoza łączona × najlepszy kurs (MaxH… z football-data.co.uk, kolumny best_* w `odds`) − 1 ≥ `VALUE_EDGE`
   (10%). Względem tych samych kursów Pinnacle value praktycznie nie istnieje; sens ma tylko przy lepszej cenie u innego
   bukmachera. Backtest pokazuje ROI dla progów `VALUE_EDGES`. Kolumny best_* dopisuje `db.connect` (migracja).
+- Over/Under 2,5: kursy P>2.5/Avg>2.5/B365>2.5 (pre), Max>2.5 (best), PC>2.5… (closing) w kolumnach ou_* tabeli `odds`;
+  backtest `ou` porównuje p_over25 modelu z rynkiem, dobiera wagę łączenia i liczy value (w aplikacji tylko informacyjnie).
+- Ostrzeżenia „kiedy nie ufać modelowi” (`TRUST_GAP` = 10 pp różnicy model–kursy pre, `FEW_MATCHES` = 10 meczów drużyny):
+  backtest 1.12.2026 (916 meczów): przy różnicy ≥ 10 pp log-loss model 0,976 vs kursy 0,916 (217 meczów), przy zgodzie
+  0,988 vs 0,984; mało danych 1,000 vs 0,989. Odrzucone w testach: Dixon-Coles (gałąź `dixon-coles`), inny half-life
+  i prior, Elo jako dodatek (zysk w granicach szumu).
 - Pure Python, bez numpy.
 - Prognozy zapisywane **przed** meczem (tabela `predictions`) → uczciwa ocena „na żywo”.
 - Backtest kroczący (12 tygodni) vs stałe częstości 1X2.
@@ -63,7 +69,7 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 
 ## Pomysły na dalszy rozwój
 - uwzględnienie kontuzji i pogody w prognozie,
-- korekta Dixona-Colesa dla niskich wyników, xG z danych strzałowych,
+- xG z danych strzałowych,
 - więcej dyscyplin.
 
 ## Praca z kodem

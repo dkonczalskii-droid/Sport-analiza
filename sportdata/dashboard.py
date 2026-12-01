@@ -5,7 +5,8 @@ import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
 from . import odds as odds_mod
-from .model import outcome, score_probs, market_probs, value_bet, VALUE_EDGE
+from .model import (outcome, score_probs, market_probs, market_probs2, value_bet, VALUE_EDGE,
+                    TRUST_GAP, FEW_MATCHES)
 
 
 def _norm(name):
@@ -69,6 +70,21 @@ def build(con, model, backtest, now, problems=None):
             v = value_bet([d["pred"][k] for k in ("p_home", "p_draw", "p_away")], play) if "pred" in d else None
             if v:
                 d["value"] = {"i": v[0], "ev": v[1], "odds": round(play[v[0]], 2), "best": bool(o["best"])}
+        if o and o.get("ou_pre"):
+            d["ou"] = {"odds": [round(x, 2) for x in o["ou_pre"]], "market": market_probs2(o["ou_pre"])[0]}
+        # kiedy nie ufać samemu modelowi (progi sprawdzone w backteście, zob. zakładka Model)
+        warn = []
+        if "pred" in d:
+            p = preds[m["id"]]
+            raw = [p["m_home"], p["m_draw"], p["m_away"]] if p.get("m_home") is not None else \
+                  [p["p_home"], p["p_draw"], p["p_away"]]
+            mk = market_probs((o or {}).get("pre"))
+            if mk and max(abs(a - b) for a, b in zip(raw, mk)) >= TRUST_GAP:
+                warn.append("rozbiezne")
+            if min(model.n_matches.get(m["home_id"], 0), model.n_matches.get(m["away_id"], 0)) < FEW_MATCHES:
+                warn.append("malo_danych")
+        if warn:
+            d["warn"] = warn
         if m["id"] in wx:
             w = wx[m["id"]]
             d["wx"] = {k: w[k] for k in ("temp_c", "precip_mm", "wind_kmh", "weather_code", "kind")}
