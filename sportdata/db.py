@@ -36,7 +36,9 @@ CREATE TABLE IF NOT EXISTS predictions (
     p_home REAL, p_draw REAL, p_away REAL,
     exp_home REAL, exp_away REAL,
     p_over25 REAL, p_btts REAL, top_score TEXT,
-    created_at TEXT
+    created_at TEXT,
+    m_home REAL, m_draw REAL, m_away REAL,   -- sam model; p_* = prognoza łączona z kursami (gdy były)
+    blend_w REAL                             -- waga modelu w prognozie łączonej (1 = bez kursów)
 );
 -- Kursy 1X2 z football-data.co.uk (przed meczem i zamknięcia); do meczu dopasowywane po dniu ±2
 CREATE TABLE IF NOT EXISTS odds (
@@ -44,6 +46,7 @@ CREATE TABLE IF NOT EXISTS odds (
     pre_h REAL, pre_d REAL, pre_a REAL, pre_src TEXT,
     cl_h REAL, cl_d REAL, cl_a REAL, cl_src TEXT,
     updated_at TEXT,
+    best_h REAL, best_d REAL, best_a REAL,   -- najlepszy kurs w pliku (MaxH…) z chwili „pre”
     PRIMARY KEY (competition, home_id, away_id, day)
 );
 -- Nazwy drużyn z football-data.co.uk dla lig z football-data.org (do kursów z terminarza)
@@ -59,4 +62,11 @@ def connect(path=DB_PATH):
     con = sqlite3.connect(path)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    # baza z gałęzi "data" bywa starsza od kodu: dopisujemy brakujące kolumny
+    for table, new in (("odds", ("best_h", "best_d", "best_a")),
+                       ("predictions", ("m_home", "m_draw", "m_away", "blend_w"))):
+        cols = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        for c in new:
+            if c not in cols:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {c} REAL")
     return con

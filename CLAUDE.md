@@ -47,8 +47,14 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 - Kursy (`sportdata/odds.py`, tabela `odds`): z plików football-data.co.uk, także dla lig z football-data.org
   (`ODDS_DIV`: PL→E0 itd.). Drużyny z football-data.org dopasowane bez słownika nazw: „głosowanie” meczów o tym samym
   wyniku tego samego dnia ±1 (`odds.map_teams`, wynik w `team_alias`). Kurs do meczu po (liga, gospodarz, gość, dzień ±2).
-  „pre” = Pinnacle/średnia/Bet365 sprzed meczu, „closing” = kursy zamknięcia. Value: p·kurs−1 ≥ `VALUE_EDGE` (5%).
-  Backtest liczy model vs kursy zamknięcia, ROI value na kursach „pre” i wyniki per liga.
+  „pre” = Pinnacle/średnia/Bet365 sprzed meczu, „closing” = kursy zamknięcia. Value: zob. niżej.
+  Backtest liczy model vs kursy zamknięcia i wyniki per liga.
+- Prognoza łączona (od 1.12.2026): p ∝ p_model^w · p_rynek_pre^(1−w); w dobierane w każdym przebiegu na backteście
+  (`model.fit_blend`, siatka co 0,05). Na bazie z 1.12.2026: w = 0,05 – model prawie nic nie dodaje do Pinnacle
+  (log-loss: model 0,985, kursy pre 0,968, łączona 0,968). W `predictions` p_* = prognoza łączona, m_* = sam model.
+- Value = prognoza łączona × najlepszy kurs (MaxH… z football-data.co.uk, kolumny best_* w `odds`) − 1 ≥ `VALUE_EDGE`
+  (10%). Względem tych samych kursów Pinnacle value praktycznie nie istnieje; sens ma tylko przy lepszej cenie u innego
+  bukmachera. Backtest pokazuje ROI dla progów `VALUE_EDGES`. Kolumny best_* dopisuje `db.connect` (migracja).
 - Pure Python, bez numpy.
 - Prognozy zapisywane **przed** meczem (tabela `predictions`) → uczciwa ocena „na żywo”.
 - Backtest kroczący (12 tygodni) vs stałe częstości 1X2.

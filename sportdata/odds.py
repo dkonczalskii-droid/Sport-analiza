@@ -8,6 +8,8 @@ from datetime import date
 
 PRE = [("PS", ("PSH", "PSD", "PSA")), ("Avg", ("AvgH", "AvgD", "AvgA")), ("B365", ("B365H", "B365D", "B365A")),
        ("Avg", ("BbAvH", "BbAvD", "BbAvA"))]
+# najlepszy kurs spośród bukmacherów w pliku (zbierany razem z „pre”) – po nim realnie się gra value
+BEST = [("Max", ("MaxH", "MaxD", "MaxA")), ("Max", ("BbMxH", "BbMxD", "BbMxA"))]
 CLOSING = [("PS", ("PSCH", "PSCD", "PSCA")), ("Avg", ("AvgCH", "AvgCD", "AvgCA")),
            ("B365", ("B365CH", "B365CD", "B365CA"))]
 
@@ -35,27 +37,34 @@ def from_row(row, finished):
     cl, cs = _pick(row, CLOSING)
     if not finished and cl and not pre:
         pre, ps, cl, cs = cl, cs, None, None
-    return pre, ps, cl, cs
+        best, _ = _pick(row, [("Max", ("MaxCH", "MaxCD", "MaxCA"))])
+    else:
+        best, _ = _pick(row, BEST)
+    return pre, ps, cl, cs, best
 
 
 def save(con, comp, utc, home_id, away_id, row, finished, now):
-    pre, ps, cl, cs = from_row(row, finished)
+    pre, ps, cl, cs, best = from_row(row, finished)
     if not pre and not cl:
         return False
     con.execute(
-        """INSERT INTO odds VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """INSERT INTO odds (competition, home_id, away_id, day, pre_h, pre_d, pre_a, pre_src,
+                             cl_h, cl_d, cl_a, cl_src, updated_at, best_h, best_d, best_a)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(competition, home_id, away_id, day) DO UPDATE SET
              pre_h=COALESCE(excluded.pre_h, pre_h), pre_d=COALESCE(excluded.pre_d, pre_d),
              pre_a=COALESCE(excluded.pre_a, pre_a), pre_src=COALESCE(excluded.pre_src, pre_src),
              cl_h=COALESCE(excluded.cl_h, cl_h), cl_d=COALESCE(excluded.cl_d, cl_d),
              cl_a=COALESCE(excluded.cl_a, cl_a), cl_src=COALESCE(excluded.cl_src, cl_src),
-             updated_at=excluded.updated_at""",
-        (comp, home_id, away_id, utc[:10], *(pre or (None,) * 3), ps, *(cl or (None,) * 3), cs, now))
+             best_h=COALESCE(excluded.best_h, best_h), best_d=COALESCE(excluded.best_d, best_d),
+             best_a=COALESCE(excluded.best_a, best_a), updated_at=excluded.updated_at""",
+        (comp, home_id, away_id, utc[:10], *(pre or (None,) * 3), ps, *(cl or (None,) * 3), cs, now,
+         *(best or (None,) * 3)))
     return True
 
 
 def by_match(con):
-    """{id meczu: {"pre": [1,X,2] | None, "closing": [1,X,2] | None, "src": ...}}."""
+    """{id meczu: {"pre", "closing", "best": [1,X,2] | None, "src": ...}}."""
     table = {}
     for r in con.execute("SELECT * FROM odds"):
         table.setdefault((r["competition"], r["home_id"], r["away_id"]), []).append(dict(r))
@@ -72,7 +81,8 @@ def by_match(con):
             continue
         pre = [best["pre_h"], best["pre_d"], best["pre_a"]] if best["pre_h"] else None
         cl = [best["cl_h"], best["cl_d"], best["cl_a"]] if best["cl_h"] else None
-        out[m["id"]] = {"pre": pre, "closing": cl, "src": best["pre_src"] or best["cl_src"]}
+        top = [best["best_h"], best["best_d"], best["best_a"]] if best["best_h"] else None
+        out[m["id"]] = {"pre": pre, "closing": cl, "best": top, "src": best["pre_src"] or best["cl_src"]}
     return out
 
 
