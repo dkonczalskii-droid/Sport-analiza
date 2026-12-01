@@ -18,9 +18,10 @@ from .config import MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, 
 # Podbij MODEL_VERSION przy świadomej zmianie modelu i dopisz opis w MODEL_NOTES. Dodatkowo do wersji
 # doklejany jest skrót kodu modelu i jego parametrów – zmiana bez podbicia też da nową wersję, więc
 # prognozy z różnych wersji nigdy się nie pomieszają.
-MODEL_VERSION = "2026.12.1"
+MODEL_VERSION = "2026.12.2"
 MODEL_NOTES = {
     "2026.12.1": "Poisson atak/obrona, μ i H osobno dla lig, prognoza łączona z kursami (waga z backtestu)",
+    "2026.12.2": "Marża zdejmowana z kursów metodą potęgową zamiast proporcjonalnej (mniej zawyżeni outsiderzy)",
 }
 
 
@@ -201,20 +202,38 @@ TRUST_GAP = 0.10     # model różni się od rynku o ≥ 10 pp przy którymś wy
 FEW_MATCHES = 10     # drużyna z mniej niż 10 meczami w danych modelu → mało danych
 
 
-def market_probs2(odds):
-    """Kursy [over, under] -> prawdopodobieństwa bez marży."""
+# Jak zdejmować marżę bukmachera z kursów. „power” (od 1.12.2026): p_i = (1/kurs_i)^k, k dobrane tak, by suma = 1.
+# Metoda proporcjonalna („mult”, wcześniej domyślna) dzieli marżę po równo i przez to zawyża szanse outsiderów
+# (faworyt–outsider). Test 1.12.2026 na archiwum football-data.co.uk (43 tys. meczów 2019–2026, kursy Pinnacle i średnie):
+# po kursie bez marży przy kursach 7–12 ROI „mult” −16%, „power” −10%; log-loss średniej rynku w teście 2023–26
+# 0,99807 → 0,99751. Na bazie 2026/27 (1288 meczów): 0,97773 → 0,97704.
+DEVIG = "power"
+
+
+def _devig(odds):
     if not odds or any(not o or o <= 1 for o in odds):
         return None
     inv = [1 / o for o in odds]
-    return [v / sum(inv) for v in inv]
+    if DEVIG != "power" or sum(inv) <= 1:   # kursy bez marży (np. najlepsze z wielu bukmacherów) – zwykłe skalowanie
+        return [v / sum(inv) for v in inv]
+    lo, hi = 1.0, 2.0                        # suma(inv^k) maleje z k; przy k = 1 jest > 1
+    while sum(v ** hi for v in inv) > 1:
+        hi *= 2
+    for _ in range(60):                      # bisekcja – dokładność ~1e-18, bez numpy
+        k = (lo + hi) / 2
+        lo, hi = (k, hi) if sum(v ** k for v in inv) > 1 else (lo, k)
+    p = [v ** hi for v in inv]
+    return [x / sum(p) for x in p]
+
+
+def market_probs2(odds):
+    """Kursy [over, under] -> prawdopodobieństwa bez marży (metoda wg DEVIG)."""
+    return _devig(odds)
 
 
 def market_probs(odds):
-    """Kursy [1, X, 2] -> prawdopodobieństwa bez marży bukmachera (proporcjonalnie)."""
-    if not odds or any(not o or o <= 1 for o in odds):
-        return None
-    inv = [1 / o for o in odds]
-    return [v / sum(inv) for v in inv]
+    """Kursy [1, X, 2] -> prawdopodobieństwa bez marży bukmachera (metoda wg DEVIG)."""
+    return _devig(odds)
 
 
 def calibration(rows, step=0.1):

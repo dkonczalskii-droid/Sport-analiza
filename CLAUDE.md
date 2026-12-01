@@ -56,6 +56,12 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   we wszystkich wierszach. Czyli „pre” = średnia rynku z chwili zebrania pliku (zwykle wtorek/piątek), „closing” =
   średnia na zamknięciu. Value: zob. niżej.
   Backtest liczy model vs kursy zamknięcia i wyniki per liga.
+- Zdejmowanie marży (`model.DEVIG`, od 1.12.2026 „power”): p_i = (1/kurs_i)^k, k tak, by suma = 1; dotyczy wszystkich
+  miejsc (`market_probs`, `market_probs2`: prognoza łączona, value, kupon, CLV, backtest). Proporcjonalna („mult”) zawyżała
+  outsiderów. Test na archiwum football-data.co.uk 2019–26 (43 tys. meczów): log-loss średniej rynku 0,99807 → 0,99751;
+  na bazie z 1.12.2026: kursy pre 0,96551 → 0,96372 (1000 meczów), w = 0,05, łączona 0,9677 → 0,9661; O/U 0,6667 → 0,6674
+  (szum; na archiwum power lepszy o 0,0001). CLV „wszystkie wyniki” spadło z −6,9% do −8,7% – to zmiana miary (outsiderzy
+  dostają mniejsze p), nie gorszy model. Backtest kuponu −5% → −20% (69 kuponów, 4 trafienia różnicy – szum).
 - Prognoza łączona (od 1.12.2026): p ∝ p_model^w · p_rynek_pre^(1−w); w dobierane w każdym przebiegu na backteście
   (`model.fit_blend`, siatka co 0,05). Na bazie z 1.12.2026: w = 0,05 – model prawie nic nie dodaje do kursów (średniej rynku)
   (log-loss: model 0,985, kursy pre 0,968, łączona 0,968). W `predictions` p_* = prognoza łączona, m_* = sam model.
