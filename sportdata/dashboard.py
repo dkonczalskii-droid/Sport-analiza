@@ -4,9 +4,9 @@ import re
 import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
-from . import odds as odds_mod, coupon as coupon_mod, value as value_mod
-from .model import (outcome, score_probs, market_probs, market_probs2, VALUE_EDGE, VALUE_ODDS,
-                    TRUST_GAP, FEW_MATCHES)
+from . import odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, stats
+from .model import (outcome, score_probs, market_probs, market_probs2, version, VALUE_EDGE, VALUE_ODDS,
+                    TRUST_GAP, FEW_MATCHES, MODEL_NOTES)
 
 
 HIST = 8   # tyle ostatnich meczów drużyny trafia na stronę drużyny
@@ -108,22 +108,42 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
     # skuteczność prognoz zapisanych przed meczem (na żywo, nie backtest)
     live = {"n": 0, "log_loss": 0.0, "brier": 0.0, "hits": 0,
             "market_n": 0, "model_ll_m": 0.0, "market_ll": 0.0}
+    ll_pairs, versions = [], {}
     for m in con.execute("""SELECT m.home_goals hg, m.away_goals ag, p.* FROM predictions p
-                            JOIN matches m ON m.id=p.match_id WHERE m.status='FINISHED'"""):
+                            JOIN matches m ON m.id=p.match_id WHERE m.status='FINISHED' AND m.home_goals IS NOT NULL"""):
         probs, r = [m["p_home"], m["p_draw"], m["p_away"]], outcome(m["hg"], m["ag"])
         ll, br = score_probs(probs, r)
+        hit = int(max(range(3), key=lambda i: probs[i]) == r)
         live["n"] += 1; live["log_loss"] += ll; live["brier"] += br
-        live["hits"] += int(max(range(3), key=lambda i: probs[i]) == r)
+        live["hits"] += hit
+        v = versions.setdefault(m["model_version"] or "", {"n": 0, "ll": 0.0, "hits": 0})
+        v["n"] += 1; v["ll"] += ll; v["hits"] += hit
         o = book.get(m["match_id"]) or {}
         mp = market_probs(o.get("pre"))
         if mp:   # porównanie z rynkiem na kursach sprzed meczu (te same, które widać w aplikacji)
             live["market_n"] += 1; live["model_ll_m"] += ll; live["market_ll"] += score_probs(mp, r)[0]
+            ll_pairs.append((ll, score_probs(mp, r)[0]))
     if live["n"]:
         for k in ("log_loss", "brier"):
             live[k] /= live["n"]
         live["accuracy"] = live["hits"] / live["n"]
+        ci = stats.wilson(live["hits"], live["n"])
+        live["accuracy_ci"] = [ci["lo"], ci["hi"]]
     if live["market_n"]:
         live["model_ll_m"] /= live["market_n"]; live["market_ll"] /= live["market_n"]
+        d = stats.paired_diff([a for a, _ in ll_pairs], [b for _, b in ll_pairs])
+        live["diff_ci"] = [d["lo"], d["hi"]] if d["lo"] is not None else None
+
+    # wersje modelu: od kiedy liczyły prognozy i jak wypadły prognozy już rozegranych meczów
+    model_versions = []
+    for r in con.execute("SELECT * FROM model_versions ORDER BY first_seen DESC"):
+        v = versions.pop(r["version"], None)
+        model_versions.append({"version": r["version"], "first": r["first_seen"], "last": r["last_seen"],
+                               "notes": r["notes"], "n": v["n"] if v else 0,
+                               "log_loss": v["ll"] / v["n"] if v else None, "accuracy": v["hits"] / v["n"] if v else None})
+    for k, v in versions.items():   # prognozy sprzed wersjonowania (model_version = NULL)
+        model_versions.append({"version": k or None, "first": None, "last": None, "notes": None, "n": v["n"],
+                               "log_loss": v["ll"] / v["n"], "accuracy": v["hits"] / v["n"]})
 
     # ostatnie mecze każdej drużyny (strona drużyny): [data, rozgrywki, gospodarz, gość, gole g., gole g.]
     hist = {}
@@ -161,8 +181,8 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
 
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
                "problems": problems or [], "warnings": warnings or [],
-               "value": value_mod.summary(con), "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "hist": hist, "backtest": backtest, "live": live,
-               "model": {"mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_odds": VALUE_ODDS,
+               "value": value_mod.summary(con), "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "hist": hist, "backtest": backtest, "live": live,
+               "model": {"version": version(), "mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_odds": VALUE_ODDS,
                          "blend_w": (backtest or {}).get("blend", {}) and backtest["blend"]["w"]}}
     DOCS_DIR.mkdir(exist_ok=True)
     template = (DOCS_DIR.parent / "sportdata" / "dashboard_template.html").read_text(encoding="utf-8")

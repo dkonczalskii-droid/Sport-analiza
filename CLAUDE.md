@@ -51,10 +51,13 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 - Kursy (`sportdata/odds.py`, tabela `odds`): z plików football-data.co.uk, także dla lig z football-data.org
   (`ODDS_DIV`: PL→E0 itd.). Drużyny z football-data.org dopasowane bez słownika nazw: „głosowanie” meczów o tym samym
   wyniku tego samego dnia ±1 (`odds.map_teams`, wynik w `team_alias`). Kurs do meczu po (liga, gospodarz, gość, dzień ±2).
-  „pre” = Pinnacle/średnia/Bet365 sprzed meczu, „closing” = kursy zamknięcia. Value: zob. niżej.
+  „pre” = kurs sprzed meczu, „closing” = kurs zamknięcia. Kod bierze Pinnacle (PS*), gdy jest, potem średnią (Avg*),
+  potem Bet365, ale **w sezonie 2026/27 pliki nie mają kolumn Pinnacle**: w bazie 1.12.2026 pre_src i cl_src = „Avg”
+  we wszystkich wierszach. Czyli „pre” = średnia rynku z chwili zebrania pliku (zwykle wtorek/piątek), „closing” =
+  średnia na zamknięciu. Value: zob. niżej.
   Backtest liczy model vs kursy zamknięcia i wyniki per liga.
 - Prognoza łączona (od 1.12.2026): p ∝ p_model^w · p_rynek_pre^(1−w); w dobierane w każdym przebiegu na backteście
-  (`model.fit_blend`, siatka co 0,05). Na bazie z 1.12.2026: w = 0,05 – model prawie nic nie dodaje do Pinnacle
+  (`model.fit_blend`, siatka co 0,05). Na bazie z 1.12.2026: w = 0,05 – model prawie nic nie dodaje do kursów (średniej rynku)
   (log-loss: model 0,985, kursy pre 0,968, łączona 0,968). W `predictions` p_* = prognoza łączona, m_* = sam model.
 - Value (od 1.12.2026, `sportdata/value.py`) = prognoza łączona × **średni kurs rynku** (AvgH…, kolumny avg_* w `odds`,
   `VALUE_ODDS = "avg"`; gdy brak – kurs „pre”) − 1 ≥ `VALUE_EDGE` (10%). Wcześniej liczone od najlepszego kursu (MaxH…,
@@ -71,7 +74,7 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 - Kupon dnia (`sportdata/coupon.py`, tabele `coupons` i `coupon_legs`, zakładka „Kupon”): raz dziennie (czas polski)
   `LEGS` = 3 typy o najwyższym prawdopodobieństwie z meczów do końca jutra, rynek 1X2 (prognoza łączona) albo O/U 2,5
   (rynek łączony z modelem wagą z backtestu O/U), p ≥ `MIN_PROB` 0,55, kurs ≥ `MIN_ODDS` 1,25, bez meczów z ⚠️.
-  Kurs = „pre” (Pinnacle/średnia), nie najlepszy, bo kupon gra się u jednego bukmachera. Raz zapisany się nie zmienia;
+  Kurs = „pre” (średnia rynku), nie najlepszy, bo kupon gra się u jednego bukmachera. Raz zapisany się nie zmienia;
   „none” (brak kuponu) jest ponawiany w kolejnym przebiegu. Rozliczenie w każdym przebiegu; mecz bez wyniku 3 dni po
   terminie = zwrot (kurs 1). Kupon wymaga kursów sprzed meczu, a te są w plikach football-data.co.uk zwykle od wtorku
   (mecze w tygodniu) i piątku (weekend), więc w inne dni kupon bywa pusty. Backtest 1.12.2026 (69 dni z kursami):
@@ -80,6 +83,18 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   nazwy (miejsce, siła, ostatnie mecze z `hist` w danych strony – `dashboard.HIST` = 8, najbliższe mecze), ulubione ⭐
   w localStorage (`S.fav`, filtr „Ulubione”), wyszukiwarka 🔍, wykres kalibracji w zakładce Model (`backtest.calibration`,
   przedziały co 10 pp dla modelu i kursów pre).
+- CLV (`sportdata/clv.py`, od 1.12.2026): CLV = kurs wzięty × p zamknięcia bez marży − 1; „ruch rynku” = p zamknięcia −
+  p przed meczem (bez marży) dla typu – czysta miara, czy rynek idzie za modelem. Backtest (`backtest["clv"]`) na
+  wszystkich meczach z kursem pre i zamknięcia (okno `CLV_WEEKS` = 26 tyg., starsze tygodnie służą tylko do CLV):
+  „lean” = wynik, który sam model widzi ≥ 2/5/10 pp wyżej niż rynek pre. Na bazie z 1.12.2026 (1288 meczów, 666 typów
+  ≥ 5 pp): ruch rynku +0,03 pp (95%: −0,17…+0,23), kurs lepszy od zamknięcia 47% jak dla wszystkich wyników – model
+  nie wyprzedza rynku. Na żywo (`clv.live`): typy value, kupony, lean z `predictions` (kurs z chwili prognozy w odds_*).
+- Wersje modelu: `model.MODEL_VERSION` (podbijać ręcznie przy zmianie modelu, opis w `MODEL_NOTES`) + skrót kodu
+  model.py/value.py i parametrów (`model.version()`). Zapisywana w `predictions.model_version`, `value_bets`,
+  `coupon_legs`. Każda nowa prognoza (inna wersja/liczby/kurs) dopisywana do `prediction_log` (nic nie jest
+  nadpisywane); tabela `model_versions` = od kiedy do kiedy dana wersja liczyła prognozy.
+- Przedziały ufności 95% i maks. drawdown (`sportdata/stats.py`): trafność (Wilson), różnica log-loss model − rynek,
+  ROI value i kuponów (przybliżenie normalne), drawdown = największy spadek bilansu od szczytu.
 - Pure Python, bez numpy.
 - Prognozy zapisywane **przed** meczem (tabela `predictions`) → uczciwa ocena „na żywo”.
 - Backtest kroczący (12 tygodni) vs stałe częstości 1X2.

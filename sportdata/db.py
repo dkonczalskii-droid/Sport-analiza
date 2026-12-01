@@ -38,7 +38,23 @@ CREATE TABLE IF NOT EXISTS predictions (
     p_over25 REAL, p_btts REAL, top_score TEXT,
     created_at TEXT,
     m_home REAL, m_draw REAL, m_away REAL,   -- sam model; p_* = prognoza łączona z kursami (gdy były)
-    blend_w REAL                             -- waga modelu w prognozie łączonej (1 = bez kursów)
+    blend_w REAL,                            -- waga modelu w prognozie łączonej (1 = bez kursów)
+    model_version TEXT,                      -- wersja modelu (model.version()); NULL = sprzed wersjonowania
+    odds_h REAL, odds_d REAL, odds_a REAL    -- kurs „pre” (średnia rynku) z chwili prognozy – do CLV
+);
+-- Historia prognoz: każda NOWA prognoza (inna wersja modelu albo inne liczby) dopisywana, nigdy nadpisywana.
+-- `predictions` trzyma ostatnią prognozę sprzed startu, a tu zostaje cały ślad, łącznie ze starszymi wersjami.
+CREATE TABLE IF NOT EXISTS prediction_log (
+    match_id INTEGER, created_at TEXT, model_version TEXT,
+    p_home REAL, p_draw REAL, p_away REAL, m_home REAL, m_draw REAL, m_away REAL, blend_w REAL,
+    exp_home REAL, exp_away REAL, p_over25 REAL,
+    odds_h REAL, odds_d REAL, odds_a REAL,
+    PRIMARY KEY (match_id, created_at)
+);
+CREATE INDEX IF NOT EXISTS ix_prediction_log_ver ON prediction_log(model_version);
+-- Wersje modelu: kiedy pierwszy i ostatni raz liczyły prognozy, krótki opis zmiany
+CREATE TABLE IF NOT EXISTS model_versions (
+    version TEXT PRIMARY KEY, first_seen TEXT, last_seen TEXT, notes TEXT
 );
 -- Kursy 1X2 z football-data.co.uk (przed meczem i zamknięcia); do meczu dopasowywane po dniu ±2
 CREATE TABLE IF NOT EXISTS odds (
@@ -55,7 +71,8 @@ CREATE TABLE IF NOT EXISTS odds (
 CREATE TABLE IF NOT EXISTS value_bets (
     match_id INTEGER PRIMARY KEY,
     created_at TEXT, pick INTEGER,           -- 0/1/2 = 1/X/2
-    prob REAL, odds REAL, odds_max REAL, ev REAL   -- prognoza, kurs średni (odniesienie), najlepszy kurs, przewaga
+    prob REAL, odds REAL, odds_max REAL, ev REAL,  -- prognoza, kurs średni (odniesienie), najlepszy kurs, przewaga
+    model_version TEXT
 );
 -- Nazwy drużyn z football-data.co.uk dla lig z football-data.org (do kursów z terminarza)
 CREATE TABLE IF NOT EXISTS team_alias (
@@ -71,11 +88,20 @@ def connect(path=DB_PATH):
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
     # baza z gałęzi "data" bywa starsza od kodu: dopisujemy brakujące kolumny
-    for table, new in (("odds", ("best_h", "best_d", "best_a", "avg_h", "avg_d", "avg_a", "ou_pre_o", "ou_pre_u", "ou_best_o", "ou_best_u",
-                                 "ou_cl_o", "ou_cl_u")),
-                       ("predictions", ("m_home", "m_draw", "m_away", "blend_w"))):
+    migrate(con, (("odds", ("best_h", "best_d", "best_a", "avg_h", "avg_d", "avg_a", "ou_pre_o", "ou_pre_u", "ou_best_o",
+                            "ou_best_u", "ou_cl_o", "ou_cl_u")),
+                  ("predictions", ("m_home", "m_draw", "m_away", "blend_w", "model_version", "odds_h", "odds_d", "odds_a")),
+                  ("value_bets", ("model_version",))))
+    return con
+
+
+TEXT_COLS = {"model_version"}
+
+
+def migrate(con, spec):
+    """Dopisuje brakujące kolumny [(tabela, (kolumny…))]; model_version jest tekstem, reszta liczbami."""
+    for table, new in spec:
         cols = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
         for c in new:
             if c not in cols:
-                con.execute(f"ALTER TABLE {table} ADD COLUMN {c} REAL")
-    return con
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {c} {'TEXT' if c in TEXT_COLS else 'REAL'}")

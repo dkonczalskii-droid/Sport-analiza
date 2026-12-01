@@ -1,12 +1,12 @@
 """Typy value: zapis w chwili pojawienia się (przed meczem) i bilans „na żywo”.
 
 Value = prognoza łączona × kurs odniesienia − 1 ≥ VALUE_EDGE. Kurs odniesienia to średni kurs rynku (VALUE_ODDS),
-a gdy go brak – kurs „pre” (Pinnacle). Raz zapisany typ się nie zmienia, nawet gdy kurs później spadnie:
+a gdy go brak – kurs „pre” (też średnia rynku; Pinnacle tylko, gdy plik go ma). Raz zapisany typ się nie zmienia, nawet gdy kurs później spadnie:
 tak wygląda prawdziwa gra, a bilans nie jest poprawiany po fakcie."""
 from datetime import timedelta
-from . import odds as odds_mod
+from . import odds as odds_mod, stats
 from .config import UPCOMING_DAYS, iso
-from .model import value_bet, outcome
+from .model import value_bet, outcome, version
 
 
 def reference(o):
@@ -29,9 +29,10 @@ def track(con, now):
         if not v:
             continue
         i = v[0]
-        cur = con.execute("INSERT OR IGNORE INTO value_bets VALUES (?,?,?,?,?,?,?)",
+        cur = con.execute("""INSERT OR IGNORE INTO value_bets (match_id, created_at, pick, prob, odds, odds_max, ev,
+                                                               model_version) VALUES (?,?,?,?,?,?,?,?)""",
                           (p["match_id"], stamp, i, [p["p_home"], p["p_draw"], p["p_away"]][i], ref[i],
-                           (o.get("best") or ref)[i], v[1]))
+                           (o.get("best") or ref)[i], v[1], p["model_version"] or version()))
         new += cur.rowcount
     con.commit()
     return f"{new} nowych typów value"
@@ -40,6 +41,7 @@ def track(con, now):
 def summary(con, limit=20):
     """Bilans zapisanych typów: rozliczone (po kursie średnim i najlepszym), oczekujące, ostatnie typy."""
     out = {"n": 0, "hits": 0, "profit": 0.0, "profit_max": 0.0, "pending": 0, "recent": []}
+    profits = []   # wyniki rozliczonych typów (od najnowszego) – do przedziału ufności i drawdownu
     for r in con.execute("""SELECT v.*, m.status, m.home_goals hg, m.away_goals ag, m.utc_date, m.home_id, m.away_id,
                                    m.competition FROM value_bets v JOIN matches m ON m.id=v.match_id
                             ORDER BY m.utc_date DESC"""):
@@ -48,6 +50,7 @@ def summary(con, limit=20):
         if done:
             out["n"] += 1; out["hits"] += won
             out["profit"] += r["odds"] - 1 if won else -1
+            profits.append(r["odds"] - 1 if won else -1)
             out["profit_max"] += r["odds_max"] - 1 if won else -1
         else:
             out["pending"] += 1
@@ -57,4 +60,7 @@ def summary(con, limit=20):
                                   "odds_max": r["odds_max"], "ev": r["ev"],
                                   "res": None if not done else (1 if won else 0),
                                   "score": f"{r['hg']}:{r['ag']}" if done else None})
+    out["stats"] = stats.bets(profits[::-1])
+    hit = stats.wilson(out["hits"], out["n"])
+    out["hit_ci"] = hit and [hit["lo"], hit["hi"]]
     return out

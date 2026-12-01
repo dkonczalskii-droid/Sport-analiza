@@ -415,7 +415,7 @@ def test_coupon():
     # mecz przełożony: typ zwrócony, kupon liczony bez niego
     assert coupon.payout([{"result": "void", "odds": 3.0}, {"result": "won", "odds": 1.5}]) == 1.5
     con.execute("INSERT INTO coupons VALUES ('2000-01-01', '2000-01-01', 'pending', 2.0, 0.4, NULL)")
-    con.execute("INSERT INTO coupon_legs VALUES ('2000-01-01', -5, '1X2', 0, 2.0, 0.4, 'pending')")
+    con.execute("INSERT INTO coupon_legs (day, match_id, market, pick, odds, prob, result) VALUES ('2000-01-01', -5, '1X2', 0, 2.0, 0.4, 'pending')")
     coupon.settle(con, now)
     assert con.execute("SELECT status FROM coupons WHERE day='2000-01-01'").fetchone()[0] == "void"
     bt = coupon.backtest(played, now, 52)
@@ -423,6 +423,49 @@ def test_coupon():
     dashboard.build(con, mod, None, now, None, bt)
     html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     assert '"coupon":{"coupons":[' in html and '"Kupon"' in html
+
+
+def test_stats_clv_versions():
+    """Przedziały ufności, drawdown, CLV i wersje modelu: historia prognoz bez nadpisywania."""
+    from datetime import timedelta
+    from sportdata import stats, clv, model as mdl_
+    assert stats.max_drawdown([1, -1, -1, 2, -3, 1]) == 3
+    b = stats.bets([1.0, -1, -1, 0.5])
+    assert b["n"] == 4 and abs(b["profit"] + 0.5) < 1e-9 and b["roi_lo"] < b["roi"] < b["roi_hi"] and b["lose_streak"] == 2
+    w = stats.wilson(55, 100)
+    assert 0.45 < w["lo"] < 0.55 < w["hi"] < 0.65
+    # wzięty 2,20, zamknięcie 2,00/3,40/3,80 → p zamknięcia gospodarza ≈ 0,477 → CLV ≈ +5%
+    c = clv.clv(2.20, [2.0, 3.4, 3.8], 0)
+    assert 0.04 < c < 0.06, c
+    assert clv.move([2.2, 3.4, 3.4], [2.0, 3.6, 3.8], 0) > 0       # rynek poszedł za gospodarzem
+    assert clv.lean([0.5, 0.25, 0.25], [0.44, 0.28, 0.28], 0.05) == 0 and clv.lean([0.45, 0.28, 0.27], [0.44, 0.28, 0.28], 0.05) is None
+    rows = [("2026-01-01", "PL", [0.55, 0.25, 0.2], [0.45, 0.28, 0.27], [2.1, 3.4, 3.5], [1.9, 3.6, 4.0], 0)] * 5
+    rep = clv.backtest_report(rows)
+    assert rep["lean"][1]["n"] == 5 and rep["lean"][1]["move"] > 0 and rep["all_sides"]["n"] == 15
+
+    ver = mdl_.version()
+    assert ver.startswith(mdl_.MODEL_VERSION + "+")
+    con = db.connect(Path(os.environ["SPORTDATA_DB"]))
+    played = run.finished_matches(con)
+    now = datetime.now(timezone.utc)
+    m = mdl_.PoissonModel().fit(played, now)
+    run.predict_upcoming(con, m, now)
+    n1 = con.execute("SELECT COUNT(*) FROM prediction_log").fetchone()[0]
+    run.predict_upcoming(con, m, now + timedelta(minutes=1))   # te same liczby → nic nowego w historii
+    assert con.execute("SELECT COUNT(*) FROM prediction_log").fetchone()[0] == n1
+    assert con.execute("SELECT COUNT(*) FROM predictions WHERE model_version=?", (ver,)).fetchone()[0] > 0
+    orig = mdl_.version
+    mdl_.version = lambda: "test+0000000"   # nowa wersja modelu → nowe wpisy, stare zostają
+    try:
+        run.predict_upcoming(con, m, now + timedelta(minutes=2))
+    finally:
+        mdl_.version = orig
+    vers = {r[0] for r in con.execute("SELECT DISTINCT model_version FROM prediction_log")}
+    assert {ver, "test+0000000"} <= vers, vers
+    assert con.execute("SELECT COUNT(*) FROM prediction_log").fetchone()[0] >= 2 * n1
+    assert con.execute("SELECT COUNT(*) FROM model_versions").fetchone()[0] >= 2
+    live = clv.live(con)
+    assert set(live) >= {"value", "coupon", "lean", "waiting"}
 
 
 if __name__ == "__main__":
@@ -433,4 +476,5 @@ if __name__ == "__main__":
     test_odds()
     test_cups_and_health()
     test_coupon()
+    test_stats_clv_versions()
     print("OK")
