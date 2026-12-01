@@ -172,6 +172,18 @@ def value_bet(probs, odds, edge=VALUE_EDGE):
     return (i, ev[i]) if ev[i] >= edge else None
 
 
+TRUST_GAP = 0.10     # model różni się od rynku o ≥ 10 pp przy którymś wyniku → nie ufaj samemu modelowi
+FEW_MATCHES = 10     # drużyna z mniej niż 10 meczami w danych modelu → mało danych
+
+
+def market_probs2(odds):
+    """Kursy [over, under] -> prawdopodobieństwa bez marży."""
+    if not odds or any(not o or o <= 1 for o in odds):
+        return None
+    inv = [1 / o for o in odds]
+    return [v / sum(inv) for v in inv]
+
+
 def market_probs(odds):
     """Kursy [1, X, 2] -> prawdopodobieństwa bez marży bukmachera (proporcjonalnie)."""
     if not odds or any(not o or o <= 1 for o in odds):
@@ -188,6 +200,8 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
     stats = {"model": acc(), "baseline": acc(), "n": 0}
     market = {"model": acc(), "market": acc(), "n": 0}
     pairs = []   # (model, rynek sprzed meczu, kurs do gry, rynek zamknięcia, wynik) – do łączenia i value
+    ou_pairs = []   # to samo dla Over/Under 2,5: [p_over, p_under], wynik 0 = over, 1 = under
+    trust = {k: {"n": 0, "model": 0.0, "market": 0.0} for k in ("zgodne", "rozbiezne", "malo_danych")}
     per_league = {}
     kw = {} if league_prior == "default" else {"league_prior": league_prior}
 
@@ -223,6 +237,17 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
             pre = market_probs(m.get("odds_pre"))
             if pre:
                 pairs.append((probs, pre, m.get("odds_best") or m["odds_pre"], mp, r))
+                # kiedy nie ufać samemu modelowi: duża różnica względem rynku albo mało meczów drużyny
+                key = "rozbiezne" if max(abs(a - b) for a, b in zip(probs, pre)) >= TRUST_GAP else "zgodne"
+                few = min(model.n_matches.get(m["home"], 0), model.n_matches.get(m["away"], 0)) < FEW_MATCHES
+                for k in (key, "malo_danych") if few else (key,):
+                    t = trust[k]
+                    t["n"] += 1; t["model"] += score_probs(probs, r)[0]; t["market"] += score_probs(pre, r)[0]
+            ou_pre = market_probs2(m.get("ou_pre"))
+            if ou_pre:
+                ou_r = 0 if m["hg"] + m["ag"] > 2 else 1
+                ou_pairs.append(([p["p_over25"], 1 - p["p_over25"]], ou_pre, m.get("ou_best") or m["ou_pre"],
+                                 market_probs2(m.get("ou_closing")), ou_r))
 
     def fmt(s, n):
         n = n or 1
@@ -233,6 +258,9 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
            "market": {"n": market["n"], "model": fmt(market["model"], market["n"]),
                       "market": fmt(market["market"], market["n"])} if market["n"] else None,
            "blend": _blend_report(pairs, fmt, add, acc) if pairs else None,
+           "ou": _ou_report(ou_pairs) if ou_pairs else None,
+           "trust": {k: {"n": t["n"], "model": t["model"] / t["n"], "market": t["market"] / t["n"]}
+                     for k, t in trust.items() if t["n"]},
            "leagues": {}}
     for c, lg in per_league.items():
         if c is None:
@@ -271,3 +299,41 @@ def _blend_report(pairs, fmt, add, acc):
             "blend": fmt(s["blend"], len(pairs)), "n_closing": len(cl_rows),
             "blend_vs_closing": {"blend": fmt(s2["blend"], len(cl_rows)), "closing": fmt(s2["closing"], len(cl_rows))},
             "value": grid}
+
+
+def _ou_report(rows):
+    """Over/Under 2,5: model kontra rynek, waga łączenia i value po najlepszym kursie (stawka 1 j.)."""
+    ll = lambda p, r: -math.log(max(p[r], 1e-12))
+    n = len(rows)
+    w = fit_blend([(p, m, r) for p, m, _, _, r in rows])
+    out = {"n": n, "w": w,
+           "model": sum(ll(p, r) for p, _, _, _, r in rows) / n,
+           "market": sum(ll(m, r) for _, m, _, _, r in rows) / n,
+           "blend": sum(ll(blend(p, m, w), r) for p, m, _, _, r in rows) / n}
+    cl = [(p, c, r) for p, _, _, c, r in rows if c]
+    if cl:
+        out["n_closing"] = len(cl)
+        out["model_vs_closing"] = sum(ll(p, r) for p, _, r in cl) / len(cl)
+        out["closing"] = sum(ll(c, r) for _, c, r in cl) / len(cl)
+    grid = []
+    for edge in VALUE_EDGES:
+        k, profit = 0, 0.0
+        for p, m, odds, _, r in rows:
+            b = blend(p, m, w)
+            ev = [b[i] * odds[i] - 1 for i in range(2)]
+            i = 0 if ev[0] >= ev[1] else 1
+            if ev[i] >= edge:
+                k += 1
+                profit += odds[i] - 1 if i == r else -1
+        grid.append({"edge": edge, "n": k, "profit": profit, "roi": profit / k if k else None})
+    out["value"] = grid
+    # sam model bez łączenia – czy model w ogóle coś widzi w O/U
+    k, profit = 0, 0.0
+    for p, m, odds, _, r in rows:
+        ev = [p[i] * odds[i] - 1 for i in range(2)]
+        i = 0 if ev[0] >= ev[1] else 1
+        if ev[i] >= VALUE_EDGE:
+            k += 1
+            profit += odds[i] - 1 if i == r else -1
+    out["value_model_only"] = {"n": k, "profit": profit, "roi": profit / k if k else None}
+    return out

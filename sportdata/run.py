@@ -96,7 +96,8 @@ def finished_matches(con):
         o = book.get(r["id"], {})
         out.append(dict(id=r["id"], home=r["home_id"], away=r["away_id"], hg=r["home_goals"], ag=r["away_goals"],
                         date=r["utc_date"], comp=r["competition"], odds=o.get("closing"), odds_pre=o.get("pre"),
-                        odds_best=o.get("best")))
+                        odds_best=o.get("best"), ou_pre=o.get("ou_pre"), ou_best=o.get("ou_best"),
+                        ou_closing=o.get("ou_closing")))
     return out
 
 

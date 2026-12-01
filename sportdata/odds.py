@@ -1,4 +1,4 @@
-"""Kursy bukmacherów 1X2 z plików football-data.co.uk: zapis, dopasowanie do meczów, value.
+"""Kursy bukmacherów 1X2 i Over/Under 2,5 z plików football-data.co.uk: zapis, dopasowanie do meczów, value.
 
 - Przed meczem ("pre"): Pinnacle, a gdy go brak średnia rynku albo Bet365 – to są kursy, które da się zagrać.
 - Zamknięcia ("closing"): ostatnie kursy przed startem; najtrudniejszy punkt odniesienia dla modelu.
@@ -12,6 +12,13 @@ PRE = [("PS", ("PSH", "PSD", "PSA")), ("Avg", ("AvgH", "AvgD", "AvgA")), ("B365"
 BEST = [("Max", ("MaxH", "MaxD", "MaxA")), ("Max", ("BbMxH", "BbMxD", "BbMxA"))]
 CLOSING = [("PS", ("PSCH", "PSCD", "PSCA")), ("Avg", ("AvgCH", "AvgCD", "AvgCA")),
            ("B365", ("B365CH", "B365CD", "B365CA"))]
+
+# Over/Under 2,5: [over, under]
+OU_PRE = [("PS", ("P>2.5", "P<2.5")), ("Avg", ("Avg>2.5", "Avg<2.5")), ("B365", ("B365>2.5", "B365<2.5")),
+          ("Avg", ("BbAv>2.5", "BbAv<2.5"))]
+OU_BEST = [("Max", ("Max>2.5", "Max<2.5")), ("Max", ("BbMx>2.5", "BbMx<2.5"))]
+OU_CLOSING = [("PS", ("PC>2.5", "PC<2.5")), ("Avg", ("AvgC>2.5", "AvgC<2.5")), ("B365", ("B365C>2.5", "B365C<2.5"))]
+OU_COLS = ("ou_pre_o", "ou_pre_u", "ou_best_o", "ou_best_u", "ou_cl_o", "ou_cl_u")
 
 
 def _num(v):
@@ -43,9 +50,15 @@ def from_row(row, finished):
     return pre, ps, cl, cs, best
 
 
+def ou_from_row(row):
+    """Wiersz CSV -> (pre, best, closing) dla Over/Under 2,5, każde [over, under] albo None."""
+    return _pick(row, OU_PRE)[0], _pick(row, OU_BEST)[0], _pick(row, OU_CLOSING)[0]
+
+
 def save(con, comp, utc, home_id, away_id, row, finished, now):
     pre, ps, cl, cs, best = from_row(row, finished)
-    if not pre and not cl:
+    ou = ou_from_row(row)
+    if not pre and not cl and not any(ou):
         return False
     con.execute(
         """INSERT INTO odds (competition, home_id, away_id, day, pre_h, pre_d, pre_a, pre_src,
@@ -60,6 +73,11 @@ def save(con, comp, utc, home_id, away_id, row, finished, now):
              best_a=COALESCE(excluded.best_a, best_a), updated_at=excluded.updated_at""",
         (comp, home_id, away_id, utc[:10], *(pre or (None,) * 3), ps, *(cl or (None,) * 3), cs, now,
          *(best or (None,) * 3)))
+    if any(ou):
+        vals = [x for part in ou for x in (part or (None, None))]
+        con.execute(f"""UPDATE odds SET {", ".join(f"{c}=COALESCE(?, {c})" for c in OU_COLS)}
+                        WHERE competition=? AND home_id=? AND away_id=? AND day=?""",
+                    (*vals, comp, home_id, away_id, utc[:10]))
     return True
 
 
@@ -82,7 +100,10 @@ def by_match(con):
         pre = [best["pre_h"], best["pre_d"], best["pre_a"]] if best["pre_h"] else None
         cl = [best["cl_h"], best["cl_d"], best["cl_a"]] if best["cl_h"] else None
         top = [best["best_h"], best["best_d"], best["best_a"]] if best["best_h"] else None
-        out[m["id"]] = {"pre": pre, "closing": cl, "best": top, "src": best["pre_src"] or best["cl_src"]}
+        pair = lambda a, b: [best[a], best[b]] if best.get(a) and best.get(b) else None
+        out[m["id"]] = {"pre": pre, "closing": cl, "best": top, "src": best["pre_src"] or best["cl_src"],
+                        "ou_pre": pair("ou_pre_o", "ou_pre_u"), "ou_best": pair("ou_best_o", "ou_best_u"),
+                        "ou_closing": pair("ou_cl_o", "ou_cl_u")}
     return out
 
 

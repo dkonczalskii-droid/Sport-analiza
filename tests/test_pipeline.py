@@ -196,13 +196,14 @@ def test_odds():
     rows = q("SELECT * FROM matches WHERE competition='PL' AND status='FINISHED' ORDER BY utc_date")
     season = rows[-1]["season"]
     csv_name = lambda t: f"Klub {t * 7 % 1000}"
-    lines = ["Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,PSH,PSD,PSA,MaxH,MaxD,MaxA,PSCH,PSCD,PSCA"]
+    lines = ["Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,PSH,PSD,PSA,MaxH,MaxD,MaxA,PSCH,PSCD,PSCA,"
+             "P>2.5,P<2.5,Max>2.5,Max<2.5,PC>2.5,PC<2.5"]
     for r in rows:
         if r["season"] != season:
             continue
         d = datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00")).astimezone(fdc.UK)
         lines.append(f"E0,{d:%d/%m/%Y},{d:%H:%M},{csv_name(r['home_id'])},{csv_name(r['away_id'])},"
-                     f"{r['home_goals']},{r['away_goals']},2.10,3.40,3.60,2.30,3.60,3.90,2.00,3.50,3.80")
+                     f"{r['home_goals']},{r['away_goals']},2.10,3.40,3.60,2.30,3.60,3.90,2.00,3.50,3.80,1.90,1.95,2.00,2.05,1.85,2.00")
     up = q("SELECT * FROM matches WHERE competition='PL' AND status='TIMED' ORDER BY utc_date")[0]
     d = datetime.fromisoformat(up["utc_date"].replace("Z", "+00:00")).astimezone(fdc.UK)
     fixtures = ("Div,Date,Time,HomeTeam,AwayTeam,PSH,PSD,PSA\n"
@@ -223,10 +224,14 @@ def test_odds():
     book = odds.by_match(con)
     assert book[up["id"]]["pre"] == [1.5, 4.2, 6.5] and book[up["id"]]["closing"] is None
     done = [r for r in rows if r["season"] == season][0]
-    assert book[done["id"]] == {"pre": [2.1, 3.4, 3.6], "closing": [2.0, 3.5, 3.8], "best": [2.3, 3.6, 3.9], "src": "PS"}
+    assert {k: book[done["id"]][k] for k in ("pre", "closing", "best", "src")} == \
+        {"pre": [2.1, 3.4, 3.6], "closing": [2.0, 3.5, 3.8], "best": [2.3, 3.6, 3.9], "src": "PS"}
+    assert book[done["id"]]["ou_pre"] == [1.9, 1.95] and book[done["id"]]["ou_best"] == [2.0, 2.05]
+    assert book[done["id"]]["ou_closing"] == [1.85, 2.0]
     # kolumny „zamknięcia” w terminarzu nowych lig to bieżące kursy
     assert odds.from_row({"PSCH": "2", "PSCD": "3", "PSCA": "4"}, False)[:2] == ([2.0, 3.0, 4.0], "PS")
     assert odds.from_row({"B365H": "2", "B365D": "", "B365A": "4"}, True) == (None, None, None, None, None)
+    assert odds.ou_from_row({"Avg>2.5": "1.8", "Avg<2.5": "2.0"}) == ([1.8, 2.0], None, None)
     # stara baza z gałęzi "data" (bez nowych kolumn) dostaje je przy połączeniu
     old = Path(tempfile.mkdtemp()) / "old.db"
     import sqlite3
@@ -256,6 +261,8 @@ def test_odds():
     assert any(p["odds"] for p in played) and all(p["comp"] for p in played)
     bt = m_.backtest(played, now, weeks=8)
     assert bt["market"]["n"] > 0 and bt["blend"]["n"] > 0 and set(bt["leagues"]) == {"PL", "BL1"}
+    assert bt["ou"]["n"] > 0 and 0 <= bt["ou"]["w"] <= 1 and len(bt["ou"]["value"]) == len(m_.VALUE_EDGES)
+    assert set(bt["trust"]) >= {"zgodne"} and all(t["n"] > 0 for t in bt["trust"].values())
     assert 0 <= bt["blend"]["w"] <= 1 and [v["edge"] for v in bt["blend"]["value"]] == list(m_.VALUE_EDGES)
     assert m_.backtest(played, now, weeks=8, league_prior=None)["n"] == bt["n"]
     mod = m_.PoissonModel().fit(played, now)
