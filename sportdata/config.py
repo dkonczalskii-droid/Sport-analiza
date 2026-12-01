@@ -9,7 +9,7 @@ DOCS_DIR = ROOT / "docs"
 VENUES_OVERRIDE = ROOT / "data" / "venues.json"
 
 LEAGUES_FILE = ROOT / "data" / "leagues.json"
-SOURCES = ("football-data.org", "football-data.co.uk")
+SOURCES = ("football-data.org", "football-data.co.uk", "openligadb")
 
 
 def load_leagues(path=LEAGUES_FILE):
@@ -30,10 +30,14 @@ def load_leagues(path=LEAGUES_FILE):
                                                 or next(iter(lg["terminarz"])) not in ("openligadb", "fixturedownload")):
             raise SystemExit(f"Błąd w {path.name}: liga {code} ma złe pole \"terminarz\" ({lg['terminarz']}). "
                              'Przykład: {"openligadb": "bl2"} albo {"fixturedownload": "super-lig"}.')
+        if src == "openligadb" and not lg.get("openligadb"):
+            raise SystemExit(f"Błąd w {path.name}: liga {code} ze źródła openligadb potrzebuje pola \"openligadb\", "
+                             'np. "uel{sezon}".')
         if code in out:
             raise SystemExit(f"Błąd w {path.name}: liga {code} jest na liście dwa razy.")
         out[code] = {"name": lg["name"], "country": lg.get("country"), "source": src,
-                     "apifootball": lg.get("apifootball"), "terminarz": lg.get("terminarz")}
+                     "apifootball": lg.get("apifootball"), "terminarz": lg.get("terminarz"),
+                     "openligadb": lg.get("openligadb"), "puchar": bool(lg.get("puchar")) or src == "openligadb"}
     return out
 
 

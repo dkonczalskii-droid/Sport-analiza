@@ -98,6 +98,9 @@ td.l { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space:
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .kpi .v { font-size: 22px; font-weight: 700; }
 .kpi .k { font-size: 12px; color: var(--muted); }
+.warn { margin: 8px 16px; padding: 8px 12px; border-radius: 10px; font-size: 13px;
+  background: color-mix(in srgb, var(--away) 12%, transparent); border: 1px solid var(--away); }
+.warn ul { margin: 4px 0 0; padding-left: 18px; }
 .note { color: var(--muted); font-size: 13px; padding: 8px 12px; margin: 8px 0; border-left: 3px solid var(--draw); }
 .empty { text-align: center; color: var(--muted); padding: 40px 0; }
 nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--card);
@@ -105,7 +108,10 @@ nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: 
 nav button { flex: 1; border: 0; background: none; color: var(--muted); padding: 8px 0 10px; font-size: 11px; }
 nav button span { display: block; font-size: 20px; }
 nav button.on { color: var(--accent); }
-p.note { font-size: 12px; color: var(--muted); }
+p.warn { margin: 8px 16px; padding: 8px 12px; border-radius: 10px; font-size: 13px;
+  background: color-mix(in srgb, var(--away) 12%, transparent); border: 1px solid var(--away); }
+.warn ul { margin: 4px 0 0; padding-left: 18px; }
+.note { font-size: 12px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -113,6 +119,7 @@ p.note { font-size: 12px; color: var(--muted); }
   <button id="refresh" aria-label="Odśwież dane" title="Odśwież dane">↻</button></header>
 <div class="offline" id="offline" hidden>Brak internetu: pokazuję ostatnio pobrane dane.</div>
 <div class="chips" id="chips"></div>
+<div class="warn" id="warn" hidden></div>
 <main id="main"></main>
 <nav id="nav"></nav>
 <script>
@@ -299,6 +306,9 @@ function render() {
   const codes = ["ALL", ...Object.keys(D.leagues)];
   $("chips").innerHTML = codes.map(c => `<button class="chip ${S.league === c ? "on" : ""}" data-l="${c}">${c === "ALL" ? "Wszystkie" : esc(leagueName(c))}</button>`).join("");
   $("nav").innerHTML = TABS.map(([k, icon, label]) => `<button class="${S.tab === k ? "on" : ""}" data-t="${k}"><span>${icon}</span>${label}</button>`).join("");
+  const pr = D.problems || [];
+  $("warn").hidden = !pr.length;
+  $("warn").innerHTML = pr.length ? `<b>⚠ Problem z pobieraniem danych</b><ul>${pr.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : "";
   $("main").innerHTML = VIEWS[S.tab]();
 }
 document.addEventListener("click", e => {

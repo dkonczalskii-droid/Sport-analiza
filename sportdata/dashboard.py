@@ -44,7 +44,7 @@ def _standings(matches, teams):
     return rows
 
 
-def build(con, model, backtest, now):
+def build(con, model, backtest, now, problems=None):
     teams = {r["id"]: dict(r) for r in con.execute("SELECT * FROM teams")}
     wx = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM weather")}
     preds = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM predictions")}
@@ -121,13 +121,13 @@ def build(con, model, backtest, now):
                     "i w piątki (weekend), a wyniki 1–3 dni po meczu.")
         leagues[code] = {
             "name": lg["name"], "season": season, "mu": mu, "home_adv": home_adv, "note": note,
-            "table": [] if code == "CL" else _standings(ms, teams),
+            "table": [] if code == "CL" or lg.get("puchar") else _standings(ms, teams),
             "ratings": sorted(({"team": t, **ratings[t]} for t in ids if t in ratings),
                               key=lambda r: r["xg_against"] - r["xg_for"]),
         }
 
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
-               "upcoming": upcoming, "results": results, "backtest": backtest, "live": live,
+               "problems": problems or [], "upcoming": upcoming, "results": results, "backtest": backtest, "live": live,
                "model": {"mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE}}
     DOCS_DIR.mkdir(exist_ok=True)
     template = (DOCS_DIR.parent / "sportdata" / "dashboard_template.html").read_text(encoding="utf-8")

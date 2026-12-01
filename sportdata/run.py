@@ -5,13 +5,16 @@ import argparse
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
-from . import db, model as mdl, dashboard, odds
+from . import db, model as mdl, dashboard, odds, health
 from .config import LEAGUES, UPCOMING_DAYS, iso
-from .sources import football_data, football_data_csv, schedules, weather, injuries
+from .sources import football_data, football_data_csv, schedules, cups, weather, injuries
 
 
 def current_season(now):
     return now.year if now.month >= 7 else now.year - 1
+
+
+FAILED = []   # nazwy kroków zakończonych błędem → kontrola lig (health.py)
 
 
 def step(name, fn, *args):
@@ -21,6 +24,7 @@ def step(name, fn, *args):
         print(f"  ✓ {out}")
         return out
     except Exception as e:
+        FAILED.append(name)
         print(f"  ✗ {e}")
         traceback.print_exc(limit=1)
         return None
@@ -64,6 +68,10 @@ def fetch_all(con, now):
                WHERE m.competition=? AND t.venue IS NOT NULL LIMIT 1""", (code,)).fetchone()
         if no_venues or now.weekday() == 0:   # stadiony odświeżane w poniedziałki
             step(f"{code}: kluby i stadiony", football_data.fetch_teams, con, code)
+    # puchary z OpenLigaDB – po ligach krajowych, bo drużyny dopasowujemy do tych już w bazie
+    for code, lg in LEAGUES.items():
+        if lg["source"] == "openligadb":
+            ok += step(f"{code}: sezon (OpenLigaDB)", cups.fetch_cup, con, code, season) is not None
     # kursy bukmacherów dla lig z football-data.org (ligi z CSV mają je razem z wynikami)
     odds_codes = [c for c in LEAGUES if LEAGUES[c]["source"] == "football-data.org" and c in football_data_csv.ODDS_DIV]
     for code in odds_codes:
@@ -122,7 +130,11 @@ def main():
         print(f"  {c}: μ={lg['mu']:.3f}  H={lg['home_adv']:.3f}  ({lg['n']} meczów)")
     step("prognozy", predict_upcoming, con, model, now)
     bt = step("backtest", mdl.backtest, played, now, args.backtest_weeks)
-    step("dashboard", dashboard.build, con, model, bt, now)
+    problems = None
+    if not args.offline:
+        problems = health.check(con, FAILED, now, current_season(now))
+        step("kontrola lig", health.report, problems)
+    step("dashboard", dashboard.build, con, model, bt, now, problems)
     if fetched == 0:
         sys.exit("Nie udało się pobrać żadnej ligi – sprawdź FOOTBALL_DATA_TOKEN i log powyżej.")
 

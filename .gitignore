@@ -5,3 +5,4 @@ __pycache__/
 # generowane – baza żyje na gałęzi "data", strona idzie prosto na GitHub Pages
 data/sport.db
 docs/index.html
+problems.txt
