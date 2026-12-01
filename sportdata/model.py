@@ -195,6 +195,17 @@ def market_probs(odds):
     return [v / sum(inv) for v in inv]
 
 
+def calibration(rows, step=0.1):
+    """Kalibracja: [(prognoza, czy się sprawdziło)] -> przedziały co 10 pp ze średnią prognozą i częstością.
+    Dobra prognoza: w przedziale „60–70%” zdarza się mniej więcej w 65% przypadków."""
+    bins = {}
+    for p, hit in rows:
+        b = bins.setdefault(min(int(p / step), int(1 / step) - 1), [0, 0.0, 0])
+        b[0] += 1; b[1] += p; b[2] += hit
+    return [{"lo": round(k * step, 2), "n": n, "p": sp / n, "freq": h / n}
+            for k, (n, sp, h) in sorted(bins.items()) if n >= 5]
+
+
 def backtest(matches, end_date, weeks=12, league_prior="default"):
     """Uczciwy test kroczący: model uczony tylko na meczach sprzed danego tygodnia.
     Mecze z kursami zamknięcia (klucz "odds") porównujemy też z rynkiem: to najtrudniejszy punkt odniesienia."""
@@ -206,6 +217,7 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
     ou_pairs = []   # to samo dla Over/Under 2,5: [p_over, p_under], wynik 0 = over, 1 = under
     trust = {k: {"n": 0, "model": 0.0, "market": 0.0} for k in ("zgodne", "rozbiezne", "malo_danych")}
     per_league = {}
+    calib = {"model": [], "market": []}   # (prognoza, czy się sprawdziło) dla każdego z wyników 1/X/2
     kw = {} if league_prior == "default" else {"league_prior": league_prior}
 
     def add(s, pr, r):
@@ -229,6 +241,7 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
             p = model.predict(m["home"], m["away"], m.get("comp"))
             probs = [p["p_home"], p["p_draw"], p["p_away"]]
             add(stats["model"], probs, r); add(stats["baseline"], base, r)
+            calib["model"] += [(q, k == r) for k, q in enumerate(probs)]
             stats["n"] += 1
             lg = per_league.setdefault(m.get("comp"), {"model": acc(), "baseline": acc(), "n": 0})
             add(lg["model"], probs, r); add(lg["baseline"], base, r); lg["n"] += 1
@@ -239,6 +252,7 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
                 add(lg["market"], mp, r); add(lg["model_m"], probs, r)
             pre = market_probs(m.get("odds_pre"))
             if pre:
+                calib["market"] += [(q, k == r) for k, q in enumerate(pre)]
                 pairs.append((probs, pre, m.get("odds_best") or m["odds_pre"], mp, r,
                               m.get("odds_avg") or m["odds_pre"]))
                 # kiedy nie ufać samemu modelowi: duża różnica względem rynku albo mało meczów drużyny
@@ -263,6 +277,7 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
                       "market": fmt(market["market"], market["n"])} if market["n"] else None,
            "blend": _blend_report(pairs, fmt, add, acc) if pairs else None,
            "ou": _ou_report(ou_pairs) if ou_pairs else None,
+           "calibration": {k: calibration(v) for k, v in calib.items() if v},
            "trust": {k: {"n": t["n"], "model": t["model"] / t["n"], "market": t["market"] / t["n"]}
                      for k, t in trust.items() if t["n"]},
            "leagues": {}}

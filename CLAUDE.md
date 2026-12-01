@@ -76,6 +76,10 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   terminie = zwrot (kurs 1). Kupon wymaga kursów sprzed meczu, a te są w plikach football-data.co.uk zwykle od wtorku
   (mecze w tygodniu) i piątku (weekend), więc w inne dni kupon bywa pusty. Backtest 1.12.2026 (69 dni z kursami):
   26 trafionych przy 22,8 oczekiwanych, średni kurs 2,61, wynik −3,2 j. (−5% na kupon) – zgodnie z marżą, nie zysk.
+- Aplikacja (od 1.12.2026): zakładka „Dziś” (domyślna; ulubione drużyny, dzisiejsze mecze), strona drużyny po dotknięciu
+  nazwy (miejsce, siła, ostatnie mecze z `hist` w danych strony – `dashboard.HIST` = 8, najbliższe mecze), ulubione ⭐
+  w localStorage (`S.fav`, filtr „Ulubione”), wyszukiwarka 🔍, wykres kalibracji w zakładce Model (`backtest.calibration`,
+  przedziały co 10 pp dla modelu i kursów pre).
 - Pure Python, bez numpy.
 - Prognozy zapisywane **przed** meczem (tabela `predictions`) → uczciwa ocena „na żywo”.
 - Backtest kroczący (12 tygodni) vs stałe częstości 1X2.
