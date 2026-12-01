@@ -81,6 +81,11 @@ header, .chips, .offline { max-width: 1280px; margin-left: auto; margin-right: a
 .inj { margin-top: 8px; font-size: 12px; color: var(--muted); }
 .inj summary { cursor: pointer; }
 .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--chip); }
+.odds { display: flex; gap: 6px; margin-top: 8px; }
+.odds span { flex: 1; text-align: center; font-size: 12px; padding: 4px 0; border-radius: 8px; background: var(--chip); color: var(--muted); }
+.odds b { color: var(--text); }
+.odds span.val { background: var(--good); color: #fff; }
+.odds span.val b { color: #fff; }
 .hit { color: var(--good); } .miss { color: var(--bad); }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--line); }
@@ -134,6 +139,20 @@ function bar(p) {
   return `<div class="bar">${seg(p.p_home,"home")}${seg(p.p_draw,"draw")}${seg(p.p_away,"away")}</div>`;
 }
 
+// value: model daje ≥ próg oczekiwanego zysku przy kursie (p · kurs − 1)
+function valueBet(p, o) {
+  if (!p || !o) return null;
+  const ev = [p.p_home * o[0] - 1, p.p_draw * o[1] - 1, p.p_away * o[2] - 1];
+  const i = ev.indexOf(Math.max(...ev));
+  return ev[i] >= D.model.value_edge ? { i, ev: ev[i] } : null;
+}
+function oddsRow(m) {
+  if (!m.odds) return "";
+  const v = valueBet(m.pred, m.odds), lab = ["1", "X", "2"];
+  const inv = m.odds.map(x => 1 / x), s = inv.reduce((a, b) => a + b, 0);
+  return `<div class="odds">${m.odds.map((o, i) => `<span class="${v && v.i === i ? "val" : ""}" title="rynek ${pct(inv[i] / s)}">${lab[i]} <b>${o.toFixed(2)}</b>${v && v.i === i ? ` · value +${Math.round(v.ev * 100)}%` : ""}</span>`).join("")}</div>`;
+}
+
 function byDay(list, render) {
   let out = "", last = "";
   for (const m of list) {
@@ -168,6 +187,7 @@ function upcoming() {
         <span>Wynik <b>${esc(p.top_score)}</b></span>
         <span>Over 2.5 <b>${pct(p.p_over25)}</b></span>
         <span>BTTS <b>${pct(p.p_btts)}</b></span></div>` : ""}
+      ${oddsRow(m)}
       ${w ? `<div class="stats"><span>${WX(w.weather_code)} <b>${Math.round(w.temp_c)}°C</b></span>
         <span>💧 <b>${w.precip_mm.toFixed(1)} mm</b></span><span>💨 <b>${Math.round(w.wind_kmh)} km/h</b></span></div>` : ""}
       ${inj ? `<details class="inj"><summary>🩹 Nieobecni: ${inj}</summary>${injList(m.inj_home, m.home)}${injList(m.inj_away, m.away)}</details>` : ""}
@@ -184,6 +204,8 @@ function results() {
       const res = m.hg > m.ag ? 0 : m.hg === m.ag ? 1 : 2;
       verdict = `<div class="stats"><span class="${pick === res ? "hit" : "miss"}">${pick === res ? "✓ trafiony typ" : "✗ nietrafiony"}</span>
         <span>szansa wyniku wg modelu <b>${pct(pr[res])}</b></span><span>xG <b>${p.exp_home.toFixed(1)}–${p.exp_away.toFixed(1)}</b></span></div>`;
+      const v = valueBet(p, m.odds);
+      if (v) verdict += `<div class="stats"><span class="${v.i === res ? "hit" : "miss"}">value ${["1", "X", "2"][v.i]} @ ${m.odds[v.i].toFixed(2)}: ${v.i === res ? `wygrany (+${(m.odds[v.i] - 1).toFixed(2)} j.)` : "przegrany (−1 j.)"}</span></div>`;
     }
     const wx = m.wx ? ` · ${WX(m.wx.weather_code)} ${Math.round(m.wx.temp_c)}°` : "";
     return `<div class="card"><div class="row"><div class="teams">${tm(m.home)}${tm(m.away)}</div>
@@ -211,7 +233,7 @@ function tables() {
 }
 
 function ratings() {
-  return `<p class="note">Oczekiwane gole przeciw przeciętnemu rywalowi na neutralnym boisku (model Poissona, starsze mecze ważą mniej).</p><div class="cols">` +
+  return `<p class="note">Oczekiwane gole przeciw przeciętnemu rywalowi z tej samej ligi na neutralnym boisku (model Poissona, starsze mecze ważą mniej).</p><div class="cols">` +
     leagueCodes(false).map(c => {
       const L = D.leagues[c];
       return `<section><div class="day">${esc(L.name)}</div><div class="card"><table>
@@ -226,19 +248,45 @@ function ratings() {
 function model() {
   const b = D.backtest, l = D.live;
   const kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  const f3 = x => x.toFixed(3), sign = x => (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(1) + "%";
   let h = `<div class="day">Prognozy zapisane przed meczem</div>`;
   h += l.n ? `<div class="kpis">${kpi(l.n, "ocenionych meczów")}${kpi(pct(l.accuracy), "trafność typu 1X2")}
-      ${kpi(l.log_loss.toFixed(3), "log-loss (niżej = lepiej)")}${kpi(l.brier.toFixed(3), "Brier (niżej = lepiej)")}</div>`
+      ${kpi(f3(l.log_loss), "log-loss (niżej = lepiej)")}${kpi(f3(l.brier), "Brier (niżej = lepiej)")}</div>`
     : `<div class="card note">Pojawi się, gdy rozegrane zostaną pierwsze mecze z zapisanymi prognozami.</div>`;
+  if (l.market_n) {
+    h += `<div class="kpis">${kpi(`${f3(l.model_ll_m)} / ${f3(l.market_ll)}`, `log-loss model / bukmacher (${l.market_n} meczów z kursami)`)}
+      ${l.bets ? kpi(sign(l.profit / l.bets), `zysk na zakład przy value (${l.bets} zakładów)`) : ""}</div>`;
+  }
   if (b && b.n) {
     h += `<div class="day">Backtest: ostatnie ${b.weeks} tygodni (${b.n} meczów)</div><div class="card"><table>
       <tr><th class="l"></th><th>Trafność</th><th>Log-loss</th><th>Brier</th></tr>
-      <tr><td class="l"><b>Model</b></td><td>${pct(b.model.accuracy)}</td><td>${b.model.log_loss.toFixed(3)}</td><td>${b.model.brier.toFixed(3)}</td></tr>
-      <tr><td class="l">Punkt odniesienia*</td><td>${pct(b.baseline.accuracy)}</td><td>${b.baseline.log_loss.toFixed(3)}</td><td>${b.baseline.brier.toFixed(3)}</td></tr>
+      <tr><td class="l"><b>Model</b></td><td>${pct(b.model.accuracy)}</td><td>${f3(b.model.log_loss)}</td><td>${f3(b.model.brier)}</td></tr>
+      <tr><td class="l">Punkt odniesienia*</td><td>${pct(b.baseline.accuracy)}</td><td>${f3(b.baseline.log_loss)}</td><td>${f3(b.baseline.brier)}</td></tr>
     </table><p class="note">* zawsze te same częstości 1/X/2 z historii. Model jest coś wart tylko wtedy, gdy wyraźnie go bije.</p></div>`;
+    if (b.market) {
+      const M = b.market;
+      h += `<div class="day">Model kontra bukmacher (backtest, ${M.n} meczów z kursami zamknięcia)</div><div class="card"><table>
+        <tr><th class="l"></th><th>Trafność</th><th>Log-loss</th><th>Brier</th></tr>
+        <tr><td class="l"><b>Model</b></td><td>${pct(M.model.accuracy)}</td><td>${f3(M.model.log_loss)}</td><td>${f3(M.model.brier)}</td></tr>
+        <tr><td class="l">Bukmacher</td><td>${pct(M.market.accuracy)}</td><td>${f3(M.market.log_loss)}</td><td>${f3(M.market.brier)}</td></tr>
+      </table>`;
+      if (b.value && b.value.n) h += `<p class="note">Value (model ≥ ${Math.round(D.model.value_edge * 100)}% oczekiwanego zysku przy kursie sprzed meczu): ${b.value.n} zakładów po 1 j., wynik <b>${b.value.profit >= 0 ? "+" : ""}${b.value.profit.toFixed(1)} j.</b> (${sign(b.value.roi)} na zakład).</p>`;
+      h += `<p class="note">Kursy zamknięcia to najtrudniejszy punkt odniesienia: rynek zna już składy i wszystkie informacje. Gdy model ma wyższy log-loss niż bukmacher, value z modelu traktuj ostrożnie.</p></div>`;
+    }
+    const codes = Object.keys(b.leagues || {}).filter(c => S.league === "ALL" || c === S.league);
+    if (codes.length) {
+      h += `<div class="day">Według lig (backtest)</div><div class="card"><table>
+        <tr><th class="l">Liga</th><th>Mecze</th><th>Trafn.</th><th>Model</th><th>Bukm.</th><th>Dom</th></tr>
+        ${codes.map(c => { const r = b.leagues[c], L = D.leagues[c] || {};
+          const mod = r.market ? r.model_m : r.model;
+          return `<tr><td class="l">${esc(leagueName(c))}</td><td>${r.n}</td><td>${pct(r.model.accuracy)}</td>
+            <td>${f3(mod.log_loss)}</td><td>${r.market ? f3(r.market.log_loss) : "–"}</td>
+            <td>${L.home_adv ? "×" + L.home_adv.toFixed(2) : "–"}</td></tr>`; }).join("")}
+      </table><p class="note">Model i Bukm. = log-loss (niżej = lepiej); gdy liga ma kursy, oba liczone na tych samych meczach z kursami zamknięcia. Dom = przewaga gospodarza, osobna dla każdej ligi (tak samo średnia goli).</p></div>`;
+    }
   }
-  h += `<div class="card note">Średnio goli na drużynę: <b>${D.model.mu.toFixed(2)}</b> · przewaga gospodarza: <b>×${D.model.home_adv.toFixed(2)}</b></div>`;
-  h += `<p class="note">Dane: football-data.org · pogoda: Open-Meteo (CC BY 4.0) · mapy: © OpenStreetMap</p>`;
+  h += `<div class="card note">Wszystkie ligi razem: średnio goli na drużynę <b>${D.model.mu.toFixed(2)}</b> · przewaga gospodarza <b>×${D.model.home_adv.toFixed(2)}</b></div>`;
+  h += `<p class="note">Dane: football-data.org, football-data.co.uk (wyniki i kursy), OpenLigaDB (ODbL), Fixture Download · pogoda: Open-Meteo (CC BY 4.0) · mapy: © OpenStreetMap</p>`;
   return h;
 }
 

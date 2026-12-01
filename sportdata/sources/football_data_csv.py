@@ -11,6 +11,7 @@ import io
 import re
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
+from .. import odds
 from ..config import LEAGUES
 from ..http import get_text
 
@@ -49,8 +50,17 @@ def match_id(code, date, home, away):
     return _id("match", code, date, _key(home), _key(away))
 
 
+# Te same pliki istnieją dla lig, które bierzemy z football-data.org – stąd tylko kursy bukmacherów
+ODDS_DIV = {"PL": "E0", "ELC": "E1", "PD": "SP1", "SA": "I1", "BL1": "D1", "FL1": "F1", "DED": "N1", "PPL": "P1"}
+
+_cache = {}
+
+
 def _get(path):
-    return get_text(f"{BASE}/{path}", rate_key="football-data.co.uk", min_interval=2.0)
+    # fixtures.csv czyta i terminarz, i kursy – w jednym przebiegu pobieramy go raz
+    if path not in _cache:
+        _cache[path] = get_text(f"{BASE}/{path}", rate_key="football-data.co.uk", min_interval=2.0)
+    return _cache[path]
 
 
 def _rows(text):
@@ -115,6 +125,7 @@ def _save(con, code, season, r, status, now):
            WHERE matches.status != 'FINISHED' OR excluded.status = 'FINISHED'""",
         (match_id(code, utc[:10], home, away), code, season, None, "REGULAR_SEASON", utc, status,
          h_id, a_id, hg, ag, _int(r.get("HTHG")), _int(r.get("HTAG")), now))
+    odds.save(con, code, utc, h_id, a_id, r, status == "FINISHED", now)
     return True
 
 
@@ -151,5 +162,64 @@ def fetch_fixtures(con, codes, season):
             if code:
                 s = int(r["Season"][:4]) if r.get("Season", "")[:4].isdigit() else season
                 n += _save(con, code, s, r, "TIMED", now)
+    con.commit()
+    return n
+
+
+def fetch_odds(con, code, season):
+    """Kursy dla ligi z football-data.org: plik sezonu z football-data.co.uk, drużyny dopasowane po wynikach."""
+    div = ODDS_DIV[code]
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    rows = [r for r in _rows(_get(f"mmz4281/{_season_path(season)}/{div}.csv"))
+            if r.get("HomeTeam") and r.get("AwayTeam") and r.get("Date")]
+    played = [r for r in rows if _int(r.get("FTHG")) is not None and _int(r.get("FTAG")) is not None]
+    db_rows = [(m["utc_date"][:10], m["home_id"], m["away_id"], m["home_goals"], m["away_goals"])
+               for m in con.execute("""SELECT * FROM matches WHERE competition=? AND season=?
+                                       AND status='FINISHED' AND home_goals IS NOT NULL""", (code, season))]
+    names = odds.map_teams([(_utc(r["Date"], r.get("Time"))[:10], r["HomeTeam"], r["AwayTeam"],
+                             _int(r["FTHG"]), _int(r["FTAG"])) for r in played], db_rows)
+    con.executemany("INSERT OR REPLACE INTO team_alias VALUES (?,?,?)", [(code, n, t) for n, t in names.items()])
+    missing = sorted({n for r in rows for n in (r["HomeTeam"], r["AwayTeam"])} - set(names))
+    n = 0
+    for r in rows:
+        if r["HomeTeam"] in names and r["AwayTeam"] in names:
+            n += odds.save(con, code, _utc(r["Date"], r.get("Time")), names[r["HomeTeam"]], names[r["AwayTeam"]],
+                           r, _int(r.get("FTHG")) is not None and _int(r.get("FTAG")) is not None, now)
+    con.commit()
+    return f"{n} meczów z kursami" + (f", niedopasowane drużyny: {missing}" if missing else "")
+
+
+def fetch_fixture_odds(con, codes):
+    """Kursy przed meczem z terminarza football-data.co.uk (najbliższa kolejka), bez zapisu meczów:
+    - ligi z football-data.org: nazwy drużyn z team_alias (dopasowane w fetch_odds),
+    - ligi z CSV z pełnym terminarzem z innego źródła: id drużyn jak w football_data_csv."""
+    alias = {(r["competition"], r["name"]): r["team_id"] for r in con.execute("SELECT * FROM team_alias")}
+    main = {}
+    for c in codes:
+        if c in ODDS_DIV:
+            main[ODDS_DIV[c]] = c
+        elif c in MAIN:
+            main[c] = c
+    extra = {EXTRA[c]: c for c in codes if c in EXTRA}
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    def ids(code, home, away):
+        if code in ODDS_DIV:
+            return alias.get((code, home)), alias.get((code, away))
+        country = LEAGUES[code]["country"]
+        return team_id(country, home), team_id(country, away)
+
+    n = 0
+    for file, pick, h_col, a_col in (("fixtures.csv", lambda r: main.get(r.get("Div")), "HomeTeam", "AwayTeam"),
+                                     ("new_league_fixtures.csv", lambda r: extra.get(r.get("Country")), "Home", "Away")):
+        if (file == "fixtures.csv" and not main) or (file != "fixtures.csv" and not extra):
+            continue
+        for r in _rows(_get(file)):
+            code = pick(r)
+            if not code or not r.get("Date") or not r.get(h_col) or not r.get(a_col):
+                continue
+            h, a = ids(code, r[h_col], r[a_col])
+            if h and a:
+                n += odds.save(con, code, _utc(r["Date"], r.get("Time")), h, a, r, False, now)
     con.commit()
     return n

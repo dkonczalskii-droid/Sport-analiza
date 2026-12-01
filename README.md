@@ -39,18 +39,19 @@ Jeśli przebieg się nie uda, GitHub wyśle Ci maila.
 | Zakładka | Zawartość |
 |---|---|
 | **Mecze** | Najbliższe 10 dni: szanse 1/X/2, oczekiwane gole (xG), najbardziej prawdopodobny wynik, over 2.5, BTTS, pogoda (temperatura, opady, wiatr) i nieobecni zawodnicy |
-| **Wyniki** | Ostatnie 10 dni, z informacją, czy typ modelu był trafiony |
+| **Wyniki** | Ostatnie 10 dni, z informacją, czy typ modelu był trafiony i jak wyszedł zakład „value” |
 | **Tabele** | Tabele ligowe z formą z ostatnich 5 meczów |
 | **Siła** | Ranking ataku i obrony drużyn według modelu |
-| **Model** | Skuteczność prognoz zapisanych przed meczem oraz backtest z ostatnich 12 tygodni |
+| **Model** | Skuteczność prognoz zapisanych przed meczem, backtest z ostatnich 12 tygodni, porównanie z kursami bukmacherów i wyniki według lig |
 
 ## Model: co robi i czego nie robi
 
-- Każda drużyna ma siłę **ataku** i **obrony**. Do tego dochodzi przewaga własnego boiska. Liczba goli to rozkład Poissona.
+- Każda drużyna ma siłę **ataku** i **obrony**. Do tego dochodzi przewaga własnego boiska i średnia liczba goli, **osobne dla każdej ligi**. Liczba goli to rozkład Poissona.
 - Nowsze mecze ważą więcej: waga spada o połowę co 240 dni.
 - Prognoza jest zapisywana **przed** meczem. Dzięki temu zakładka „Model” pokazuje uczciwą skuteczność, a nie dopasowanie do znanych już wyników.
 - **Punkt odniesienia** w backteście to stałe częstości 1/X/2. Model ma sens tylko wtedy, gdy wyraźnie go bije (niższy log-loss).
-- Model **nie uwzględnia** składów, kontuzji, pogody ani kursów bukmacherskich. Te dane są pokazywane obok, a nie wliczane do prognozy. Model nie gwarantuje zysku z zakładów.
+- **Kursy bukmacherów** (football-data.co.uk: Pinnacle, średnia rynku albo Bet365) są pokazywane pod prognozą. Zielone pole „value” oznacza, że według modelu zakład daje co najmniej 5% oczekiwanego zysku (szansa z modelu × kurs − 1). Zakładka „Model” pokazuje, czy model jest lepszy od kursów zamknięcia i ile dałyby zakłady „value” w backteście.
+- Model **nie uwzględnia** składów, kontuzji ani pogody. Te dane są pokazywane obok, a nie wliczane do prognozy. Model nie gwarantuje zysku z zakładów: rynek zwykle jest trudny do pobicia.
 
 ## Dodawanie i usuwanie lig (z iPhone'a)
 
@@ -93,7 +94,7 @@ Jeśli potrzebujesz prawdziwej ochrony:
 
 - **Zła pogoda dla klubu** (stadion nie został znaleziony albo trafił w złe miejsce): wpisz współrzędne do `data/venues.json`, np.
   `{"Arsenal": [51.5549, -0.1084]}`.
-- **Parametry modelu** zmieniasz w `sportdata/config.py` (`MODEL_HALF_LIFE_DAYS`, `MODEL_PRIOR_MATCHES`).
+- **Parametry modelu** zmieniasz w `sportdata/config.py` (`MODEL_HALF_LIFE_DAYS`, `MODEL_PRIOR_MATCHES`, `MODEL_LEAGUE_PRIOR`), próg value w `sportdata/model.py` (`VALUE_EDGE`).
 
 ## Uruchomienie lokalne (gdy będziesz mieć komputer)
 

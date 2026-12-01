@@ -184,9 +184,75 @@ def test_schedules():
         "Çaykur Rizespor": "Rizespor", "Istanbul Basaksehir": "Buyuksehyr", "Göztepe": "Goztep"}
 
 
+def test_odds():
+    """Kursy: zapis z CSV, dopasowanie drużyn football-data.org po wynikach, value i porównanie z rynkiem."""
+    from datetime import timedelta
+    from sportdata import odds, model as m_
+    from sportdata.sources import football_data_csv as fdc
+    con = db.connect(Path(tempfile.mkdtemp()) / "odds.db")
+    fill(con)
+    q = lambda sql, *a: con.execute(sql, a).fetchall()
+    # plik sezonu z football-data.co.uk dla PL: te same mecze, inne nazwy drużyn, czas UK
+    rows = q("SELECT * FROM matches WHERE competition='PL' AND status='FINISHED' ORDER BY utc_date")
+    season = rows[-1]["season"]
+    csv_name = lambda t: f"Klub {t * 7 % 1000}"
+    lines = ["Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,PSH,PSD,PSA,PSCH,PSCD,PSCA"]
+    for r in rows:
+        if r["season"] != season:
+            continue
+        d = datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00")).astimezone(fdc.UK)
+        lines.append(f"E0,{d:%d/%m/%Y},{d:%H:%M},{csv_name(r['home_id'])},{csv_name(r['away_id'])},"
+                     f"{r['home_goals']},{r['away_goals']},2.10,3.40,3.60,2.00,3.50,3.80")
+    up = q("SELECT * FROM matches WHERE competition='PL' AND status='TIMED' ORDER BY utc_date")[0]
+    d = datetime.fromisoformat(up["utc_date"].replace("Z", "+00:00")).astimezone(fdc.UK)
+    fixtures = ("Div,Date,Time,HomeTeam,AwayTeam,PSH,PSD,PSA\n"
+                f"E0,{d:%d/%m/%Y},{d:%H:%M},{csv_name(up['home_id'])},{csv_name(up['away_id'])},1.50,4.20,6.50\n")
+    files = {f"mmz4281/{fdc._season_path(season)}/E0.csv": "\n".join(lines) + "\n", "fixtures.csv": fixtures}
+    fdc._get = lambda path: files[path]
+    out = fdc.fetch_odds(con, "PL", season)
+    assert "niedopasowane" not in out, out
+    alias = {r["name"]: r["team_id"] for r in q("SELECT * FROM team_alias WHERE competition='PL'")}
+    assert alias and all(csv_name(t) == n for n, t in alias.items()), "błędne dopasowanie drużyn"
+    assert fdc.fetch_fixture_odds(con, ["PL"]) == 1
+    # liga z CSV z pełnym terminarzem z innego źródła: kursy z pliku najbliższej kolejki po id z CSV
+    files["fixtures.csv"] += "D2,05/12/2026,12:30,Hamburg,Hertha,2.00,3.40,3.70\n"
+    files["new_league_fixtures.csv"] = "Country,League,Date,Time,Home,Away,PSCH,PSCD,PSCA\nPoland,Ekstraklasa,05/12/2026,18:00,Legia,Rakow,1.9,3.5,4.0\n"
+    assert fdc.fetch_fixture_odds(con, ["PL", "D2", "POL"]) == 3
+    assert q("SELECT pre_h FROM odds WHERE competition='D2' AND home_id=?", fdc.team_id("de", "Hamburg"))[0][0] == 2.0
+    assert q("SELECT pre_src FROM odds WHERE competition='POL'")[0][0] == "PS"
+    book = odds.by_match(con)
+    assert book[up["id"]]["pre"] == [1.5, 4.2, 6.5] and book[up["id"]]["closing"] is None
+    done = [r for r in rows if r["season"] == season][0]
+    assert book[done["id"]] == {"pre": [2.1, 3.4, 3.6], "closing": [2.0, 3.5, 3.8], "src": "PS"}
+    # kolumny „zamknięcia” w terminarzu nowych lig to bieżące kursy
+    assert odds.from_row({"PSCH": "2", "PSCD": "3", "PSCA": "4"}, False)[:2] == ([2.0, 3.0, 4.0], "PS")
+    assert odds.from_row({"B365H": "2", "B365D": "", "B365A": "4"}, True) == (None, None, None, None)
+    # value i marża
+    assert m_.value_bet([0.5, 0.3, 0.2], [2.4, 3.2, 4.0]) == (0, 0.19999999999999996)
+    assert m_.value_bet([0.4, 0.3, 0.3], [2.4, 3.2, 3.0]) is None
+    assert abs(sum(m_.market_probs([1.9, 3.5, 4.2])) - 1) < 1e-12
+    # backtest z rynkiem i wynikami per liga; model ze wspólną μ/H nadal działa
+    now = datetime.now(timezone.utc)
+    played = run.finished_matches(con)
+    assert any(p["odds"] for p in played) and all(p["comp"] for p in played)
+    bt = m_.backtest(played, now, weeks=8)
+    assert bt["market"]["n"] > 0 and bt["value"]["odds_matches"] > 0 and set(bt["leagues"]) == {"PL", "BL1"}
+    assert m_.backtest(played, now, weeks=8, league_prior=None)["n"] == bt["n"]
+    mod = m_.PoissonModel().fit(played, now)
+    assert set(mod.league) == {"PL", "BL1"} and mod.params("XYZ") == (mod.mu, mod.home_adv)
+    assert mod.predict(100, 101, "PL") != mod.predict(100, 101, "BL1")
+    run.predict_upcoming(con, mod, now)
+    from sportdata import dashboard
+    dashboard.build(con, mod, bt, now)
+    html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    assert '"odds":[1.5,4.2,6.5]' in html and '"value_edge"' in html
+    print("kursy:", out, "| value w backteście:", bt["value"])
+
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
     test_schedules()
     test_all()
+    test_odds()
     print("OK")

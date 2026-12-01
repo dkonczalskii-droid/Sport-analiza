@@ -34,6 +34,15 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 
 ## Model (`sportdata/model.py`)
 - Poisson atak/obrona + przewaga gospodarza, waga meczu spada o połowę co 240 dni, prior 4 wirtualnych meczów.
+- μ (średnia goli) i H (przewaga gospodarza) osobno dla każdych rozgrywek (`model.league`), ściągane do wspólnych
+  z siłą `MODEL_LEAGUE_PRIOR` = 20 oczekiwanych goli; `league_prior=None` = stary model ze wspólnymi μ i H.
+  Na bazie z 1.12.2026 (backtest 1081 meczów): log-loss bez zmian (0,9761 → 0,9763, szum), trafność 54,4% → 55,2%.
+  Duże różnice H między ligami (Eredivisie ×1,11, 2. Bundesliga ×1,37) – mają znaczenie dla xG i Over/Under.
+- Kursy (`sportdata/odds.py`, tabela `odds`): z plików football-data.co.uk, także dla lig z football-data.org
+  (`ODDS_DIV`: PL→E0 itd.). Drużyny z football-data.org dopasowane bez słownika nazw: „głosowanie” meczów o tym samym
+  wyniku tego samego dnia ±1 (`odds.map_teams`, wynik w `team_alias`). Kurs do meczu po (liga, gospodarz, gość, dzień ±2).
+  „pre” = Pinnacle/średnia/Bet365 sprzed meczu, „closing” = kursy zamknięcia. Value: p·kurs−1 ≥ `VALUE_EDGE` (5%).
+  Backtest liczy model vs kursy zamknięcia, ROI value na kursach „pre” i wyniki per liga.
 - Pure Python, bez numpy.
 - Prognozy zapisywane **przed** meczem (tabela `predictions`) → uczciwa ocena „na żywo”.
 - Backtest kroczący (12 tygodni) vs stałe częstości 1X2.
@@ -41,7 +50,6 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   vs punkt odniesienia 45% / 1,062.
 
 ## Pomysły na dalszy rozwój
-- kursy bukmacherskie do porównania z modelem (value),
 - uwzględnienie kontuzji i pogody w prognozie,
 - korekta Dixona-Colesa dla niskich wyników, xG z danych strzałowych,
 - więcej dyscyplin.
