@@ -13,7 +13,8 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 - Aplikacja na iPhone i iPad (PWA): stałe pliki w `docs/` (commitowane: `manifest.webmanifest`, `sw.js`, `icons/`),
   generowany jest tylko `docs/index.html`. Workflow publikuje cały katalog `docs/`. Źródło ikony: `docs/icons/icon.svg`.
   Przy zmianie listy plików w `sw.js` podbij `VERSION`.
-- Sekrety w GitHub Actions: `FOOTBALL_DATA_TOKEN` (wymagany), `APIFOOTBALL_KEY` (opcjonalny, kontuzje – nieustawiony).
+- Sekrety w GitHub Actions: `FOOTBALL_DATA_TOKEN` (wymagany), `APIFOOTBALL_KEY` (opcjonalny, kontuzje – nieustawiony),
+  `PROPLINE_API_KEY` (opcjonalny, kursy polskich bukmacherów do dziennika).
 
 ## Źródła danych
 - football-data.org v4: wyniki i terminarz, darmowy plan, limit 10 zapytań/min (w kodzie 6,5 s odstępu).
@@ -102,6 +103,13 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   stawki (wygrana = 0,88 × kurs), CLV wobec średniej na zamknięciu. Werdykt po `DECISION_N` = 500 typach: „tak” tylko,
   gdy dolna granica CLV po podatku > 0. Na bazie 1.12.2026 (te same reguły na historii): shop 31 typów (CLV +11,9%),
   korekta 174 typy (CLV +0,5%) – przy tym tempie 500 typów to lata (shop) / ok. rok (korekta).
+- Kursy polskich bukmacherów (`sources/propline.py`, tabela `pl_odds`, od 1.12.2026): PropLine, darmowy plan 1000 zapytań/dzień,
+  sekret `PROPLINE_API_KEY` (bez niego krok pomijany). STS, Fortuna PL, Superbet PL, LV BET, Totalbet + Pinnacle, 1X2,
+  ok. 14 zapytań na przebieg (`SPORTS`: nasze kody → klucze The Odds API). Bez Ekstraklasy i 2. Bundesligi (PropLine ich nie ma).
+  Dopasowanie: ta sama liga, start ±3 h, obie nazwy pasują (`_same`). W bazie tylko OSTATNI odczyt przed meczem
+  (nadpisywany; regulamin PropLine zabrania publikowania zbiorów, a gałąź `data` jest publiczna). Dziennik: sposób „pl” =
+  najlepszy kurs PL × szansa Pinnacle bez marży − 1 ≥ `EDGE`; CLV wobec ostatniego odczytu Pinnacle (2 przebiegi
+  dziennie, więc przybliżenie zamknięcia). `journal.scan` = jak często najlepszy kurs PL bije uczciwą cenę (brutto i po podatku).
 - Wersje modelu: `model.MODEL_VERSION` (podbijać ręcznie przy zmianie modelu, opis w `MODEL_NOTES`) + skrót kodu
   model.py/value.py i parametrów (`model.version()`). Zapisywana w `predictions.model_version`, `value_bets`,
   `coupon_legs`. Każda nowa prognoza (inna wersja/liczby/kurs) dopisywana do `prediction_log` (nic nie jest

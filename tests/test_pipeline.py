@@ -488,6 +488,71 @@ def test_journal():
     print("✓ dziennik wirtualny")
 
 
+def test_propline():
+    """Kursy PL/Pinnacle z PropLine (bez internetu: podmieniona funkcja pobierania) i typ „pl” w dzienniku."""
+    from datetime import timedelta
+    from sportdata import journal as j, config
+    from sportdata.config import iso
+    from sportdata.sources import propline as pr
+    assert pr.decimal(-200) == 1.5 and pr.decimal(150) == 2.5 and pr.decimal(2.1) == 2.1 and pr.decimal(1.0) is None
+    con = db.connect(Path(tempfile.mkdtemp()) / "pl.db")
+    now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+    kick = now + timedelta(days=1)
+    con.executemany("INSERT INTO teams (id, name, short_name) VALUES (?,?,?)",
+                    [(1, "Manchester United FC", "Man United"), (2, "Arsenal FC", "Arsenal"), (3, "Chelsea FC", "Chelsea")])
+    con.execute("INSERT INTO matches (id, competition, utc_date, status, home_id, away_id) VALUES (10,'PL',?,'TIMED',1,2)",
+                (iso(kick),))
+    con.execute("INSERT INTO matches (id, competition, utc_date, status, home_id, away_id) VALUES (11,'PL',?,'TIMED',3,1)",
+                (iso(kick + timedelta(days=3)),))
+    h2h = lambda home, away, o: {"key": "h2h", "outcomes": [{"name": home, "price": o[0]}, {"name": "Draw", "price": o[1]},
+                                                             {"name": away, "price": o[2]}]}
+    ev = lambda home, away, t, books: {"home_team": home, "away_team": away, "commence_time": iso(t),
+                                       "bookmakers": [{"key": k, "markets": [h2h(home, away, o)]} for k, o in books.items()]}
+    events = [ev("Manchester United", "Arsenal", kick + timedelta(minutes=30),
+                 {"pinnacle": [2.50, 3.40, 2.90], "sts": [2.70, 3.20, 2.70], "fortuna_pl": [2.55, 3.30, 2.80]}),
+              ev("Chelsea", "Manchester United", kick + timedelta(days=3),
+                 {"pinnacle": [1.90, 3.60, 4.20], "sts": [1.85, 3.40, 4.00]}),
+              ev("Liverpool", "Everton", kick, {"pinnacle": [1.5, 4.5, 7.0], "sts": [1.5, 4.2, 6.5]}),   # brak w bazie
+              ev("Arsenal", "Chelsea", now - timedelta(hours=1), {"sts": [2, 3, 4]})]                    # już trwa
+    calls = []
+
+    def fake(url, params):
+        calls.append(url)
+        if url.endswith("/soccer_epl/odds"):
+            return events
+        if url.endswith("/soccer_poland_ekstraklasa/odds"):
+            raise RuntimeError("404")
+        return []
+    msg = pr.fetch(con, now, fake)
+    assert "2 meczów" in msg and "1 niedopasowanych" in msg and "POL" in msg, msg
+    lat = pr.latest(con)
+    assert set(lat) == {10, 11} and lat[10]["best"] == [2.70, 3.30, 2.80] and lat[10]["book"] == ["sts", "fortuna_pl", "fortuna_pl"]
+    assert abs(sum(lat[10]["fair"]) - 1) < 1e-9 and lat[10]["n_books"] == 2
+    # brak klucza i brak podmiany = krok pomijany; wszystkie ligi z błędem = wyjątek (żółte ostrzeżenie)
+    assert "pomijam" in pr.fetch(con, now) if not config.PROPLINE_API_KEY else True
+    try:
+        pr.fetch(con, now, lambda u, p: (_ for _ in ()).throw(RuntimeError("401")))
+        assert False
+    except RuntimeError as e:
+        assert "żadnej ligi" in str(e)
+    # typ „pl”: 1 u STS 2,70 vs uczciwe ~0,39 → przewaga ≥ 2%; mecz 11 bez przewagi
+    pk = j.pick_pl(lat[10])
+    assert pk and pk[0] == 0 and pk[2] == 2.70 and pk[4] == "sts" and j.pick_pl(lat[11]) is None
+    assert "1 nowych" in j.track(con, now)
+    row = con.execute("SELECT * FROM journal WHERE strategy='pl'").fetchone()
+    assert row["match_id"] == 10 and row["src"] == "sts"
+    # później Pinnacle skraca kurs gospodarzy → CLV dodatnie; mecz rozegrany 2:1
+    events[0]["bookmakers"][0]["markets"][0]["outcomes"][0]["price"] = 2.30
+    pr.fetch(con, now + timedelta(hours=12), fake)
+    con.execute("UPDATE matches SET status='FINISHED', home_goals=2, away_goals=1 WHERE id=10")
+    sm = j.summary(con)
+    r = sm["by"]["pl"]
+    assert r["n"] == 1 and r["hits"] == 1 and abs(r["net"]["profit"] - (2.70 * 0.88 - 1)) < 1e-9 and r["clv"] > 0.1
+    assert sm["pl_scan"]["n"] == 2 and 0 <= sm["pl_scan"]["net_pos"] <= sm["pl_scan"]["gross_pos"] <= 1
+    assert sm["recent"][0]["s"] == "pl" or any(x["book"] == "sts" for x in sm["recent"])
+    print("✓ PropLine: kursy polskich bukmacherów i typ „pl”")
+
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
@@ -498,4 +563,5 @@ if __name__ == "__main__":
     test_coupon()
     test_stats_clv_versions()
     test_journal()
+    test_propline()
     print("OK")

@@ -559,13 +559,20 @@ function journalSection() {
       ${VERD[r.verdict] || ""}
       ${bt && bt.n ? `<p class="note">Te same reguły na rozegranych meczach z bazy: ${bt.n} typów, po podatku ${sign1(bt.net.roi)} ${ci(bt.net.roi_lo, bt.net.roi_hi)}, bez podatku ${sign1(bt.gross.roi)}, CLV ${bt.clv_n ? sign1(bt.clv) : "–"}.</p>` : ""}</div>`;
   }
+  const P = J.pl_scan;
+  if (P && P.n) h += `<div class="card"><b>Polscy bukmacherzy vs Pinnacle</b><div class="kpis" style="margin-top:8px">
+      ${kpi(pct(P.gross_pos), "meczów, w których najlepszy polski kurs jest wyższy od uczciwej ceny")}
+      ${kpi(pct(P.net_pos), "to samo po podatku 12% (kurs × 0,88)")}
+      ${kpi(sign1(P.margin), "marża najlepszego z polskich kursów")}
+      ${kpi(P.n, "meczów z kursami")}</div>
+    <p class="note">Najlepszy kurs spośród STS, Fortuny, Superbetu, LV BET i Totalbetu (PropLine, odczyt 2× dziennie) wobec kursu Pinnacle bez marży. Żeby grać na plus po podatku, polski kurs musi być o co najmniej 13,6% wyższy od uczciwego. Bez Ekstraklasy (PropLine jej nie obejmuje).</p></div>`;
   const R = J.recent || [];
   if (R.length) h += `<div class="card"><table><tr><th class="l">Mecz</th><th>Typ</th><th>Kurs</th><th>Wynik</th></tr>
-    ${R.map(r => `<tr><td class="l">${esc(T(r.home).name)} – ${esc(T(r.away).name)}<br><span class="mut">${new Date(r.date).toLocaleDateString("pl-PL")} · ${r.s === "shop" ? "najlepszy kurs" : "korekta"}</span></td>
+    ${R.map(r => `<tr><td class="l">${esc(T(r.home).name)} – ${esc(T(r.away).name)}<br><span class="mut">${new Date(r.date).toLocaleDateString("pl-PL")} · ${r.s === "shop" ? "najlepszy kurs" : r.s === "pl" ? esc((J.pl_books || {})[r.book] || "polski bukmacher") : "korekta"}</span></td>
       <td>${["1", "X", "2"][r.pick]}<br><span class="mut">+${Math.round(r.ev * 100)}%</span></td><td>${r.odds.toFixed(2)}<br><span class="mut">${(r.odds * (1 - J.tax)).toFixed(2)}</span></td>
       <td class="${r.res == null ? "" : r.res ? "hit" : "miss"}">${r.res == null ? "⏳" : `${r.score} ${r.res ? "✓" : "✗"}`}</td></tr>`).join("")}
   </table></div>`;
-  h += `<p class="note">Typy zapisują się przed meczem, gdy najlepszy kurs (szczyt wielu, głównie zagranicznych bukmacherów) jest o co najmniej ${Math.round(J.edge * 100)}% wyższy od uczciwej ceny, przy kursie poniżej ${J.max_odds}. Uczciwa cena = kurs Pinnacle bez marży, a gdy go brak (cały sezon 2026/27) – średnia rynku. „Korekta” dodatkowo poprawia stałe błędy rynku (niedoszacowane remisy, przeszacowani outsiderzy). W tabeli drugi kurs = po podatku 12% od stawki. CLV = kurs z chwili typu wobec średniej rynku na zamknięciu, bez marży. Decyzja po ${J.target} typach: grać tylko, gdy CLV po podatku jest pewnie dodatnie.</p>`;
+  h += `<p class="note">Typy zapisują się przed meczem, gdy najlepszy kurs (szczyt wielu, głównie zagranicznych bukmacherów) jest o co najmniej ${Math.round(J.edge * 100)}% wyższy od uczciwej ceny, przy kursie poniżej ${J.max_odds}. Uczciwa cena = kurs Pinnacle bez marży, a gdy go brak (cały sezon 2026/27) – średnia rynku. „Polski bukmacher” bierze tylko najlepszy kurs STS, Fortuny, Superbetu, LV BET i Totalbetu wobec Pinnacle (PropLine), a CLV liczy wobec ostatniego odczytu Pinnacle przed meczem. „Korekta” dodatkowo poprawia stałe błędy rynku (niedoszacowane remisy, przeszacowani outsiderzy). W tabeli drugi kurs = po podatku 12% od stawki. CLV = kurs z chwili typu wobec średniej rynku na zamknięciu, bez marży. Decyzja po ${J.target} typach: grać tylko, gdy CLV po podatku jest pewnie dodatnie.</p>`;
   return h;
 }
 

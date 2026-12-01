@@ -7,7 +7,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 from . import db, model as mdl, dashboard, odds, health, coupon, value, clv, journal
 from .config import LEAGUES, UPCOMING_DAYS, iso
-from .sources import football_data, football_data_csv, schedules, cups, weather, injuries
+from .sources import football_data, football_data_csv, schedules, cups, weather, injuries, propline
 
 
 def current_season(now):
@@ -80,6 +80,8 @@ def fetch_all(con, now):
     fixture_odds = odds_codes + [c for c in csv_codes if c not in only_next_round]
     if fixture_odds:
         step("kursy przed meczem (football-data.co.uk)", football_data_csv.fetch_fixture_odds, con, fixture_odds)
+    # STS, Fortuna, Superbet, LV BET, Totalbet i Pinnacle (PropLine, darmowy plan) – do wirtualnego dziennika
+    step("kursy polskich bukmacherów (PropLine)", propline.fetch, con, now)
     step("geolokalizacja stadionów", weather.geocode_teams, con)
     step("pogoda", weather.fetch_weather, con)
     step("kontuzje (opcjonalnie)", injuries.fetch_injuries, con, season)

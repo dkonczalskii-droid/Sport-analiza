@@ -79,8 +79,17 @@ CREATE TABLE IF NOT EXISTS journal (
     match_id INTEGER, strategy TEXT,         -- sposób typowania: shop / korekta
     created_at TEXT, pick INTEGER,           -- 0/1/2 = 1/X/2
     prob REAL, odds REAL, ev REAL,           -- uczciwa szansa, najlepszy kurs z tej chwili, przewaga
-    src TEXT,                                -- skąd uczciwa cena: PS = Pinnacle, Avg = średnia rynku
+    src TEXT,                                -- skąd uczciwa cena: PS = Pinnacle, Avg = średnia rynku; „pl”: bukmacher
     PRIMARY KEY (match_id, strategy)
+);
+-- Kursy z PropLine (sources/propline.py): OSTATNI odczyt przed meczem, nadpisywany (bez historii – regulamin).
+-- Najlepszy kurs polskich bukmacherów (który bukmacher) i uczciwe szanse z Pinnacle bez marży.
+CREATE TABLE IF NOT EXISTS pl_odds (
+    match_id INTEGER PRIMARY KEY,
+    first_seen TEXT, updated_at TEXT, kickoff TEXT, n_books INTEGER,
+    pl_h REAL, pl_d REAL, pl_a REAL,
+    book_h TEXT, book_d TEXT, book_a TEXT,
+    fair_h REAL, fair_d REAL, fair_a REAL
 );
 -- Nazwy drużyn z football-data.co.uk dla lig z football-data.org (do kursów z terminarza)
 CREATE TABLE IF NOT EXISTS team_alias (
