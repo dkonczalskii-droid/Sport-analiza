@@ -65,7 +65,8 @@ def test_leagues_file():
     bad = Path(tempfile.mkdtemp()) / "leagues.json"
     for text, needle in [('{"ligi": [{"code": "X", "name": "X"} {"code": "Y"}]}', "przecinka"),
                          ('{"ligi": [{"code": "X", "name": "X", "source": "abc"}]}', "nieznane źródło"),
-                         ('{"ligi": [{"code": "X", "name": "X"}, {"code": "X", "name": "X"}]}', "dwa razy")]:
+                         ('{"ligi": [{"code": "X", "name": "X"}, {"code": "X", "name": "X"}]}', "dwa razy"),
+                         ('{"ligi": [{"code": "X", "name": "X", "terminarz": {"espn": "x"}}]}', "terminarz")]:
         bad.write_text(text, encoding="utf-8")
         try:
             config.load_leagues(bad)
@@ -135,8 +136,57 @@ def test_csv_source():
     print("football-data.co.uk:", len(q("SELECT * FROM matches")), "meczów,", len(asked), "pobrań")
 
 
+def test_schedules():
+    """Pełny terminarz z OpenLigaDB / Fixture Download, dopasowany do drużyn z football-data.co.uk."""
+    from datetime import timedelta
+    from sportdata import config
+    from sportdata.sources import football_data_csv as fdc, schedules
+    now = datetime.now(timezone.utc)
+    z = lambda d: (now + timedelta(days=d)).strftime("%Y-%m-%dT%H:00:00Z")
+    con = db.connect(Path(tempfile.mkdtemp()) / "sched.db")
+    fdc._get = lambda path: {"mmz4281/2627/D2.csv": MAIN_CSV}[path]
+    fdc.fetch_results(con, "D2", 2026)                       # Hamburg, Hertha, Paderborn w bazie
+    olg = [  # format api.openligadb.de/getmatchdata/bl2/2026
+        {"matchDateTimeUTC": "2026-08-01T11:30:00Z", "matchIsFinished": True, "group": {"groupOrderID": 1},
+         "team1": {"teamName": "Hamburger SV"}, "team2": {"teamName": "Hertha BSC"},
+         "matchResults": [{"resultTypeID": 1, "pointsTeam1": 1, "pointsTeam2": 0},
+                          {"resultTypeID": 2, "pointsTeam1": 2, "pointsTeam2": 1}]},
+        {"matchDateTimeUTC": z(-2), "matchIsFinished": True, "group": {"groupOrderID": 14},
+         "team1": {"teamName": "SC Paderborn 07"}, "team2": {"teamName": "Hertha BSC"},
+         "matchResults": [{"resultTypeID": 2, "pointsTeam1": 0, "pointsTeam2": 3}]},
+        {"matchDateTimeUTC": z(-1), "matchIsFinished": False, "group": {"groupOrderID": 14},
+         "team1": {"teamName": "Hertha BSC"}, "team2": {"teamName": "Hamburger SV"}, "matchResults": []},
+        {"matchDateTimeUTC": z(4), "matchIsFinished": False, "group": {"groupOrderID": 15},
+         "team1": {"teamName": "Hamburger SV"}, "team2": {"teamName": "SC Paderborn 07"}, "matchResults": []},
+        {"matchDateTimeUTC": z(5), "matchIsFinished": False, "group": {"groupOrderID": 15},
+         "team1": {"teamName": "Nowy Klub"}, "team2": {"teamName": "Hertha BSC"}, "matchResults": []},
+    ]
+    schedules.get_json = lambda url, **kw: olg
+    config.LEAGUES["D2"]["terminarz"] = {"openligadb": "bl2"}
+    assert schedules.fetch_schedule(con, "D2", 2026) == 3   # bez meczu bez wyniku w przeszłości i bez Nowego Klubu
+    q = lambda sql, *a: con.execute(sql, a).fetchall()
+    assert len(q("SELECT * FROM matches WHERE competition='D2' AND status='FINISHED'")) == 3  # 2 z CSV + 1 świeży
+    up = q("SELECT * FROM matches WHERE status='TIMED'")
+    assert len(up) == 1 and up[0]["matchday"] == 15
+    assert up[0]["home_id"] == fdc.team_id("de", "Hamburg")          # te same drużyny co w CSV → model je zna
+    assert len(q("SELECT * FROM teams")) == 3
+    # wynik z CSV dla meczu z terminarza trafia w ten sam wiersz (to samo id)
+    hsv = q("SELECT * FROM matches WHERE utc_date='2026-08-01T11:30:00Z'")
+    assert len(hsv) == 1 and hsv[0]["id"] == fdc.match_id("D2", "2026-08-01", "Hamburg", "Hertha")
+    # Fixture Download (Süper Lig): format i stadion gospodarza
+    fd = [{"DateUtc": z(3).replace("T", " "), "HomeTeam": "Göztepe", "AwayTeam": "Hertha BSC",
+           "HomeTeamScore": None, "AwayTeamScore": None, "RoundNumber": 14, "Location": "Gürsel Aksel Stadyumu"}]
+    schedules.get_json = lambda url, **kw: fd
+    r = schedules._fixturedownload("super-lig", 2026)[0]
+    assert r["utc"] == z(3) and r["venue"] == "Gürsel Aksel Stadyumu" and r["hg"] is None
+    assert schedules.match_names(["Çaykur Rizespor", "Istanbul Basaksehir", "Göztepe"],
+                                 ["Rizespor", "Buyuksehyr", "Goztep"]) == {
+        "Çaykur Rizespor": "Rizespor", "Istanbul Basaksehir": "Buyuksehyr", "Göztepe": "Goztep"}
+
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
+    test_schedules()
     test_all()
     print("OK")

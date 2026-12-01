@@ -7,7 +7,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 from . import db, model as mdl, dashboard
 from .config import LEAGUES, UPCOMING_DAYS, iso
-from .sources import football_data, football_data_csv, weather, injuries
+from .sources import football_data, football_data_csv, schedules, weather, injuries
 
 
 def current_season(now):
@@ -40,8 +40,15 @@ def fetch_all(con, now):
             first = season
         ok += step(f"{code}: wyniki (football-data.co.uk)",
                    football_data_csv.fetch_results, con, code, first) is not None
-    if csv_codes:
-        step("terminarz (football-data.co.uk)", football_data_csv.fetch_fixtures, con, csv_codes, season)
+    # pełny terminarz z drugiego źródła; gdy go nie ma albo zawiedzie – najbliższa kolejka z football-data.co.uk
+    only_next_round = []
+    for code in csv_codes:
+        spec = LEAGUES[code]["terminarz"]
+        if not spec or step(f"{code}: terminarz sezonu ({next(iter(spec))})",
+                            schedules.fetch_schedule, con, code, season) is None:
+            only_next_round.append(code)
+    if only_next_round:
+        step("najbliższa kolejka (football-data.co.uk)", football_data_csv.fetch_fixtures, con, only_next_round, season)
     for code, lg in LEAGUES.items():
         if lg["source"] != "football-data.org":
             continue
