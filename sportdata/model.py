@@ -1,15 +1,33 @@
-"""Model predykcyjny: dwuwymiarowy Poisson (Maher / Dixon-Coles bez korekty niskich wyników).
+"""Model predykcyjny: dwuwymiarowy Poisson z korektą Dixona-Colesa dla niskich wyników (0:0, 1:0, 0:1, 1:1).
 
 Oczekiwane gole:  λ_dom = μ_L · H_L · atak_dom · obrona_gość,   λ_gość = μ_L · atak_gość · obrona_dom
 - μ_L (średnia goli) i H_L (przewaga gospodarza) są osobne dla każdych rozgrywek L, ściągane do wartości
   wspólnej, gdy rozgrywek jest mało danych (np. początek sezonu, Liga Mistrzów),
 - dopasowanie metodą największej wiarygodności (iteracyjne aktualizacje w formie zamkniętej),
 - starsze mecze mają mniejszą wagę (połowiczny zanik co MODEL_HALF_LIFE_DAYS dni),
-- "wirtualne" przeciętne mecze ściągają drużyny z małą liczbą danych do średniej.
+- "wirtualne" przeciętne mecze ściągają drużyny z małą liczbą danych do średniej,
+- korekta Dixona-Colesa: zwykły Poisson zakłada niezależne gole gospodarza i gościa, a w praktyce 0:0 i 1:1
+  zdarzają się częściej (mecze „zamknięte”). Parametr ρ < 0 przesuwa prawdopodobieństwo z 1:0/0:1 na 0:0/1:1,
+  czyli w stronę remisów; ρ dobieramy metodą największej wiarygodności po dopasowaniu sił drużyn.
 Bez zewnętrznych bibliotek – działa w GitHub Actions w kilka sekund."""
 import math
 from datetime import datetime, timedelta
 from .config import MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, MODEL_LEAGUE_PRIOR
+
+RHO_GRID = [i / 100 for i in range(-25, 16)]   # zakres ρ sprawdzany przy dopasowaniu (typowo -0,15…0)
+
+
+def dc_tau(i, j, lh, la, rho):
+    """Mnożnik Dixona-Colesa dla wyniku i:j (tylko wyniki do 1:1, reszta bez zmian)."""
+    if i == 0 and j == 0:
+        return 1 - lh * la * rho
+    if i == 0 and j == 1:
+        return 1 + lh * rho
+    if i == 1 and j == 0:
+        return 1 + la * rho
+    if i == 1 and j == 1:
+        return 1 - rho
+    return 1.0
 
 
 def _dt(s):
@@ -17,10 +35,13 @@ def _dt(s):
 
 
 class PoissonModel:
-    def __init__(self, half_life=MODEL_HALF_LIFE_DAYS, prior=MODEL_PRIOR_MATCHES, league_prior=MODEL_LEAGUE_PRIOR):
+    def __init__(self, half_life=MODEL_HALF_LIFE_DAYS, prior=MODEL_PRIOR_MATCHES, league_prior=MODEL_LEAGUE_PRIOR,
+                 dixon_coles=True):
         """league_prior: siła ściągania μ_L i H_L do wartości wspólnej (w oczekiwanych golach);
-        None = jedna wspólna μ i H dla wszystkich rozgrywek (stary model)."""
+        None = jedna wspólna μ i H dla wszystkich rozgrywek (stary model).
+        dixon_coles: False = zwykły Poisson (ρ = 0)."""
         self.half_life, self.prior, self.league_prior = half_life, prior, league_prior
+        self.dixon_coles, self.rho = dixon_coles, 0.0
         self.att, self.dfn, self.mu, self.home_adv, self.n_matches = {}, {}, 1.3, 1.25, {}
         self.league = {}   # kod rozgrywek -> {"mu", "home_adv", "n"}
 
@@ -88,7 +109,29 @@ class PoissonModel:
         self.att, self.dfn, self.mu, self.home_adv = att, dfn, mu, H
         self.league = {c: {"mu": mu_c[c], "home_adv": H_c[c], "n": n_comp[c]}
                        for c in comps if c is not None}
+        if self.dixon_coles:
+            self.rho = self._fit_rho(data)
         return self
+
+    def _fit_rho(self, data):
+        """ρ z największą ważoną wiarygodnością przy ustalonych siłach drużyn. Liczą się tylko mecze do 1:1."""
+        low = []
+        for h, a, hg, ag, w, c in data:
+            if hg <= 1 and ag <= 1:
+                lh, la = self.expected_goals(h, a, c)
+                low.append((hg, ag, lh, la, w))
+        if not low:
+            return 0.0
+
+        def loglik(rho):
+            total = 0.0
+            for hg, ag, lh, la, w in low:
+                t = dc_tau(hg, ag, lh, la, rho)
+                if t <= 0:
+                    return float("-inf")
+                total += w * math.log(t)
+            return total
+        return max(RHO_GRID, key=loglik)
 
     def params(self, comp=None):
         """(μ, H) dla rozgrywek; nieznane rozgrywki → wartości wspólne."""
@@ -111,6 +154,8 @@ class PoissonModel:
         for i in range(n + 1):
             for j in range(n + 1):
                 p = ph[i] * pa[j]
+                if i <= 1 and j <= 1 and self.rho:
+                    p *= dc_tau(i, j, lh, la, self.rho)
                 if i > j: p_home += p
                 elif i == j: p_draw += p
                 else: p_away += p
@@ -119,7 +164,7 @@ class PoissonModel:
                 if p > best_p: best, best_p = (i, j), p
         s = p_home + p_draw + p_away
         return {"p_home": p_home / s, "p_draw": p_draw / s, "p_away": p_away / s,
-                "exp_home": lh, "exp_away": la, "p_over25": p_over, "p_btts": p_btts,
+                "exp_home": lh, "exp_away": la, "p_over25": p_over / s, "p_btts": p_btts / s,
                 "top_score": f"{best[0]}:{best[1]}"}
 
     def ratings(self, comp=None):
@@ -180,7 +225,7 @@ def market_probs(odds):
     return [v / sum(inv) for v in inv]
 
 
-def backtest(matches, end_date, weeks=12, league_prior="default"):
+def backtest(matches, end_date, weeks=12, league_prior="default", dixon_coles=True):
     """Uczciwy test kroczący: model uczony tylko na meczach sprzed danego tygodnia.
     Mecze z kursami zamknięcia (klucz "odds") porównujemy też z rynkiem: to najtrudniejszy punkt odniesienia."""
     matches = sorted(matches, key=lambda m: m["date"])
@@ -189,7 +234,9 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
     market = {"model": acc(), "market": acc(), "n": 0}
     pairs = []   # (model, rynek sprzed meczu, kurs do gry, rynek zamknięcia, wynik) – do łączenia i value
     per_league = {}
-    kw = {} if league_prior == "default" else {"league_prior": league_prior}
+    kw = {"dixon_coles": dixon_coles}
+    if league_prior != "default":
+        kw["league_prior"] = league_prior
 
     def add(s, pr, r):
         ll, br = score_probs(pr, r)
