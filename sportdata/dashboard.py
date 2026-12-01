@@ -4,7 +4,8 @@ import re
 import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
-from .model import outcome, score_probs
+from . import odds as odds_mod
+from .model import outcome, score_probs, market_probs, value_bet, VALUE_EDGE
 
 
 def _norm(name):
@@ -48,6 +49,7 @@ def build(con, model, backtest, now):
     wx = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM weather")}
     preds = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM predictions")}
     inj = _injuries_by_team(con, teams)
+    book = odds_mod.by_match(con)
     team_out = {tid: {"name": t["short_name"] or t["name"], "crest": t["crest"]} for tid, t in teams.items()}
 
     def match_row(m):
@@ -58,6 +60,9 @@ def build(con, model, backtest, now):
             p = preds[m["id"]]
             d["pred"] = {k: p[k] for k in ("p_home", "p_draw", "p_away", "exp_home", "exp_away",
                                            "p_over25", "p_btts", "top_score")}
+        o = book.get(m["id"])
+        if o and (o["pre"] or o["closing"]):
+            d["odds"] = [round(x, 2) for x in (o["pre"] or o["closing"])]
         if m["id"] in wx:
             w = wx[m["id"]]
             d["wx"] = {k: w[k] for k in ("temp_c", "precip_mm", "wind_kmh", "weather_code", "kind")}
@@ -75,19 +80,29 @@ def build(con, model, backtest, now):
         (iso(now - timedelta(days=10)),))]
 
     # skuteczność prognoz zapisanych przed meczem (na żywo, nie backtest)
-    live = {"n": 0, "log_loss": 0.0, "brier": 0.0, "hits": 0}
+    live = {"n": 0, "log_loss": 0.0, "brier": 0.0, "hits": 0,
+            "market_n": 0, "model_ll_m": 0.0, "market_ll": 0.0, "bets": 0, "profit": 0.0}
     for m in con.execute("""SELECT m.home_goals hg, m.away_goals ag, p.* FROM predictions p
                             JOIN matches m ON m.id=p.match_id WHERE m.status='FINISHED'"""):
         probs, r = [m["p_home"], m["p_draw"], m["p_away"]], outcome(m["hg"], m["ag"])
         ll, br = score_probs(probs, r)
         live["n"] += 1; live["log_loss"] += ll; live["brier"] += br
         live["hits"] += int(max(range(3), key=lambda i: probs[i]) == r)
+        pre = (book.get(m["match_id"]) or {}).get("pre")
+        mp = market_probs(pre)
+        if mp:   # porównanie z rynkiem na kursach sprzed meczu (te same, które widać w aplikacji)
+            live["market_n"] += 1; live["model_ll_m"] += ll; live["market_ll"] += score_probs(mp, r)[0]
+            v = value_bet(probs, pre)
+            if v:
+                live["bets"] += 1
+                live["profit"] += pre[v[0]] - 1 if v[0] == r else -1
     if live["n"]:
         for k in ("log_loss", "brier"):
             live[k] /= live["n"]
         live["accuracy"] = live["hits"] / live["n"]
+    if live["market_n"]:
+        live["model_ll_m"] /= live["market_n"]; live["market_ll"] /= live["market_n"]
 
-    ratings = model.ratings()
     leagues = {}
     for code, lg in LEAGUES.items():
         season = con.execute("SELECT MAX(season) s FROM matches WHERE competition=?", (code,)).fetchone()["s"]
@@ -96,6 +111,8 @@ def build(con, model, backtest, now):
         ms = [dict(r) for r in con.execute(
             """SELECT * FROM matches WHERE competition=? AND season=? AND status='FINISHED'
                AND home_goals IS NOT NULL""", (code, season))]
+        ratings = model.ratings(code)
+        mu, home_adv = model.params(code)
         ids = {i for r in con.execute("SELECT home_id, away_id FROM matches WHERE competition=? AND season=?",
                                       (code, season)) for i in r}
         note = None
@@ -103,7 +120,7 @@ def build(con, model, backtest, now):
             note = (f"{lg['name']}: terminarz obejmuje tylko najbliższą kolejkę. Pojawia się we wtorki (mecze w tygodniu) "
                     "i w piątki (weekend), a wyniki 1–3 dni po meczu.")
         leagues[code] = {
-            "name": lg["name"], "season": season, "note": note,
+            "name": lg["name"], "season": season, "mu": mu, "home_adv": home_adv, "note": note,
             "table": [] if code == "CL" else _standings(ms, teams),
             "ratings": sorted(({"team": t, **ratings[t]} for t in ids if t in ratings),
                               key=lambda r: r["xg_against"] - r["xg_for"]),
@@ -111,7 +128,7 @@ def build(con, model, backtest, now):
 
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
                "upcoming": upcoming, "results": results, "backtest": backtest, "live": live,
-               "model": {"mu": model.mu, "home_adv": model.home_adv}}
+               "model": {"mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE}}
     DOCS_DIR.mkdir(exist_ok=True)
     template = (DOCS_DIR.parent / "sportdata" / "dashboard_template.html").read_text(encoding="utf-8")
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")

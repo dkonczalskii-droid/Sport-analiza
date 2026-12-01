@@ -52,6 +52,7 @@ WEATHER_DAYS_AHEAD = 10
 MODEL_HALF_LIFE_DAYS = 240      # waga meczu spada o połowę co tyle dni
 MODEL_PRIOR_MATCHES = 4         # "wirtualne" mecze ściągające nowe drużyny do średniej
 MODEL_MAX_GOALS = 10
+MODEL_LEAGUE_PRIOR = 20.0      # μ i H każdej ligi ściągane do wspólnych (siła w oczekiwanych golach)
 UPCOMING_DAYS = 10              # ile dni naprzód pokazywać prognozy
 
 

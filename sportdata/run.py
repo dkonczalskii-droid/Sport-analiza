@@ -5,7 +5,7 @@ import argparse
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
-from . import db, model as mdl, dashboard
+from . import db, model as mdl, dashboard, odds
 from .config import LEAGUES, UPCOMING_DAYS, iso
 from .sources import football_data, football_data_csv, schedules, weather, injuries
 
@@ -64,6 +64,14 @@ def fetch_all(con, now):
                WHERE m.competition=? AND t.venue IS NOT NULL LIMIT 1""", (code,)).fetchone()
         if no_venues or now.weekday() == 0:   # stadiony odświeżane w poniedziałki
             step(f"{code}: kluby i stadiony", football_data.fetch_teams, con, code)
+    # kursy bukmacherów dla lig z football-data.org (ligi z CSV mają je razem z wynikami)
+    odds_codes = [c for c in LEAGUES if LEAGUES[c]["source"] == "football-data.org" and c in football_data_csv.ODDS_DIV]
+    for code in odds_codes:
+        step(f"{code}: kursy (football-data.co.uk)", football_data_csv.fetch_odds, con, code, season)
+    # kursy przed meczem; ligi z CSV z pełnym terminarzem nie czytały pliku najbliższej kolejki, więc też tutaj
+    fixture_odds = odds_codes + [c for c in csv_codes if c not in only_next_round]
+    if fixture_odds:
+        step("kursy przed meczem (football-data.co.uk)", football_data_csv.fetch_fixture_odds, con, fixture_odds)
     step("geolokalizacja stadionów", weather.geocode_teams, con)
     step("pogoda", weather.fetch_weather, con)
     step("kontuzje (opcjonalnie)", injuries.fetch_injuries, con, season)
@@ -71,20 +79,25 @@ def fetch_all(con, now):
 
 
 def finished_matches(con):
-    return [dict(home=r["home_id"], away=r["away_id"], hg=r["home_goals"], ag=r["away_goals"],
-                 date=r["utc_date"])
-            for r in con.execute("""SELECT * FROM matches WHERE status='FINISHED'
-                                     AND home_goals IS NOT NULL ORDER BY utc_date""")]
+    """Rozegrane mecze dla modelu; "odds" = kursy zamknięcia, "odds_pre" = kursy przed meczem (gdy są)."""
+    book = odds.by_match(con)
+    out = []
+    for r in con.execute("""SELECT * FROM matches WHERE status='FINISHED'
+                            AND home_goals IS NOT NULL ORDER BY utc_date"""):
+        o = book.get(r["id"], {})
+        out.append(dict(id=r["id"], home=r["home_id"], away=r["away_id"], hg=r["home_goals"], ag=r["away_goals"],
+                        date=r["utc_date"], comp=r["competition"], odds=o.get("closing"), odds_pre=o.get("pre")))
+    return out
 
 
 def predict_upcoming(con, model, now):
     horizon = iso(now + timedelta(days=UPCOMING_DAYS))
-    rows = con.execute("""SELECT id, home_id, away_id FROM matches
+    rows = con.execute("""SELECT id, competition, home_id, away_id FROM matches
                           WHERE status IN ('SCHEDULED','TIMED') AND utc_date > ? AND utc_date < ?""",
                        (iso(now), horizon)).fetchall()
     stamp = now.isoformat(timespec="seconds")
     for r in rows:
-        p = model.predict(r["home_id"], r["away_id"])
+        p = model.predict(r["home_id"], r["away_id"], r["competition"])
         # nadpisujemy tylko przed meczem → w bazie zostaje ostatnia prognoza sprzed startu
         con.execute("INSERT OR REPLACE INTO predictions VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (r["id"], p["p_home"], p["p_draw"], p["p_away"], p["exp_home"], p["exp_away"],
@@ -104,7 +117,9 @@ def main():
     played = finished_matches(con)
     print(f"▶ model: {len(played)} rozegranych meczów")
     model = mdl.PoissonModel().fit(played, now)
-    print(f"  μ={model.mu:.3f}  przewaga gospodarza={model.home_adv:.3f}")
+    print(f"  μ={model.mu:.3f}  przewaga gospodarza={model.home_adv:.3f} (wspólne)")
+    for c, lg in sorted(model.league.items()):
+        print(f"  {c}: μ={lg['mu']:.3f}  H={lg['home_adv']:.3f}  ({lg['n']} meczów)")
     step("prognozy", predict_upcoming, con, model, now)
     bt = step("backtest", mdl.backtest, played, now, args.backtest_weeks)
     step("dashboard", dashboard.build, con, model, bt, now)

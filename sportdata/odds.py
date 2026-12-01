@@ -1,0 +1,105 @@
+"""Kursy bukmacherów 1X2 z plików football-data.co.uk: zapis, dopasowanie do meczów, value.
+
+- Przed meczem ("pre"): Pinnacle, a gdy go brak średnia rynku albo Bet365 – to są kursy, które da się zagrać.
+- Zamknięcia ("closing"): ostatnie kursy przed startem; najtrudniejszy punkt odniesienia dla modelu.
+Kursy trzymamy w osobnej tabeli z kluczem (rozgrywki, gospodarz, gość, dzień), a do meczu dopasowujemy je
+z tolerancją ±2 dni – terminarz z innego źródła może mieć mecz o innej godzinie albo przesunięty o dzień."""
+from datetime import date
+
+PRE = [("PS", ("PSH", "PSD", "PSA")), ("Avg", ("AvgH", "AvgD", "AvgA")), ("B365", ("B365H", "B365D", "B365A")),
+       ("Avg", ("BbAvH", "BbAvD", "BbAvA"))]
+CLOSING = [("PS", ("PSCH", "PSCD", "PSCA")), ("Avg", ("AvgCH", "AvgCD", "AvgCA")),
+           ("B365", ("B365CH", "B365CD", "B365CA"))]
+
+
+def _num(v):
+    try:
+        x = float(v)
+        return x if x > 1 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _pick(row, options):
+    for src, cols in options:
+        vals = [_num(row.get(c)) for c in cols]
+        if all(vals):
+            return vals, src
+    return None, None
+
+
+def from_row(row, finished):
+    """Wiersz CSV -> (pre, pre_src, closing, closing_src). W plikach z terminarzem nowych lig kolumny
+    „zamknięcia” (PSCH…) to po prostu bieżące kursy, więc dla meczu przyszłego traktujemy je jak „pre”."""
+    pre, ps = _pick(row, PRE)
+    cl, cs = _pick(row, CLOSING)
+    if not finished and cl and not pre:
+        pre, ps, cl, cs = cl, cs, None, None
+    return pre, ps, cl, cs
+
+
+def save(con, comp, utc, home_id, away_id, row, finished, now):
+    pre, ps, cl, cs = from_row(row, finished)
+    if not pre and not cl:
+        return False
+    con.execute(
+        """INSERT INTO odds VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(competition, home_id, away_id, day) DO UPDATE SET
+             pre_h=COALESCE(excluded.pre_h, pre_h), pre_d=COALESCE(excluded.pre_d, pre_d),
+             pre_a=COALESCE(excluded.pre_a, pre_a), pre_src=COALESCE(excluded.pre_src, pre_src),
+             cl_h=COALESCE(excluded.cl_h, cl_h), cl_d=COALESCE(excluded.cl_d, cl_d),
+             cl_a=COALESCE(excluded.cl_a, cl_a), cl_src=COALESCE(excluded.cl_src, cl_src),
+             updated_at=excluded.updated_at""",
+        (comp, home_id, away_id, utc[:10], *(pre or (None,) * 3), ps, *(cl or (None,) * 3), cs, now))
+    return True
+
+
+def by_match(con):
+    """{id meczu: {"pre": [1,X,2] | None, "closing": [1,X,2] | None, "src": ...}}."""
+    table = {}
+    for r in con.execute("SELECT * FROM odds"):
+        table.setdefault((r["competition"], r["home_id"], r["away_id"]), []).append(dict(r))
+    if not table:
+        return {}
+    out = {}
+    for m in con.execute("SELECT id, competition, home_id, away_id, utc_date FROM matches"):
+        cands = table.get((m["competition"], m["home_id"], m["away_id"]))
+        if not cands:
+            continue
+        d = date.fromisoformat(m["utc_date"][:10])
+        best = min(cands, key=lambda o: abs((date.fromisoformat(o["day"]) - d).days))
+        if abs((date.fromisoformat(best["day"]) - d).days) > 2:
+            continue
+        pre = [best["pre_h"], best["pre_d"], best["pre_a"]] if best["pre_h"] else None
+        cl = [best["cl_h"], best["cl_d"], best["cl_a"]] if best["cl_h"] else None
+        out[m["id"]] = {"pre": pre, "closing": cl, "src": best["pre_src"] or best["cl_src"]}
+    return out
+
+
+def map_teams(csv_rows, db_rows):
+    """Nazwy drużyn z football-data.co.uk -> id drużyn z football-data.org, bez słownika nazw:
+    mecze o tym samym wyniku rozegrane tego samego dnia (±1) „głosują” na pary nazwa–id.
+    csv_rows: [(dzień 'RRRR-MM-DD', gospodarz, gość, gole_g, gole_a)], db_rows: [(dzień, id_g, id_a, gole_g, gole_a)]."""
+    idx = {}
+    for day, h, a, hg, ag in db_rows:
+        idx.setdefault((day, hg, ag), []).append((h, a))
+    votes = {}
+    for day, h, a, hg, ag in csv_rows:
+        d = date.fromisoformat(day)
+        cands = [c for k in (-1, 0, 1) for c in idx.get((date.fromordinal(d.toordinal() + k).isoformat(), hg, ag), [])]
+        for hid, aid in cands:
+            for name, tid in ((h, hid), (a, aid)):
+                v = votes.setdefault(name, {})
+                v[tid] = v.get(tid, 0) + 1 / len(cands)
+    out = {}
+    for name, v in votes.items():
+        ranked = sorted(v.items(), key=lambda kv: -kv[1])
+        best, second = ranked[0], ranked[1][1] if len(ranked) > 1 else 0
+        if best[1] >= 2 and best[1] >= 2 * second:
+            out[name] = (best[0], best[1])
+    # jedno id = jedna nazwa (zostaje ta z większą liczbą głosów)
+    owner = {}
+    for name, (tid, score) in out.items():
+        if tid not in owner or score > out[owner[tid]][1]:
+            owner[tid] = name
+    return {name: tid for name, (tid, _) in out.items() if owner[tid] == name}

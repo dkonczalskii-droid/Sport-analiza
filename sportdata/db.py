@@ -38,6 +38,19 @@ CREATE TABLE IF NOT EXISTS predictions (
     p_over25 REAL, p_btts REAL, top_score TEXT,
     created_at TEXT
 );
+-- Kursy 1X2 z football-data.co.uk (przed meczem i zamknięcia); do meczu dopasowywane po dniu ±2
+CREATE TABLE IF NOT EXISTS odds (
+    competition TEXT, home_id INTEGER, away_id INTEGER, day TEXT,
+    pre_h REAL, pre_d REAL, pre_a REAL, pre_src TEXT,
+    cl_h REAL, cl_d REAL, cl_a REAL, cl_src TEXT,
+    updated_at TEXT,
+    PRIMARY KEY (competition, home_id, away_id, day)
+);
+-- Nazwy drużyn z football-data.co.uk dla lig z football-data.org (do kursów z terminarza)
+CREATE TABLE IF NOT EXISTS team_alias (
+    competition TEXT, name TEXT, team_id INTEGER,
+    PRIMARY KEY (competition, name)
+);
 """
 
 
