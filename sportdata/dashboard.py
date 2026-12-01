@@ -9,6 +9,9 @@ from .model import (outcome, score_probs, market_probs, market_probs2, VALUE_EDG
                     TRUST_GAP, FEW_MATCHES)
 
 
+HIST = 8   # tyle ostatnich meczów drużyny trafia na stronę drużyny
+
+
 def _norm(name):
     s = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
     s = re.sub(r"\b(fc|cf|afc|ac|as|sc|ssc|ud|cd|rc|sv|vfl|vfb|tsg|1\.|de|club|calcio|football)\b", " ", s)
@@ -122,6 +125,17 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
     if live["market_n"]:
         live["model_ll_m"] /= live["market_n"]; live["market_ll"] /= live["market_n"]
 
+    # ostatnie mecze każdej drużyny (strona drużyny): [data, rozgrywki, gospodarz, gość, gole g., gole g.]
+    hist = {}
+    for m in con.execute("""SELECT utc_date, competition, home_id, away_id, home_goals, away_goals FROM matches
+                            WHERE status='FINISHED' AND home_goals IS NOT NULL AND utc_date > ?
+                            ORDER BY utc_date DESC""", (iso(now - timedelta(days=400)),)):
+        for t in (m["home_id"], m["away_id"]):
+            h = hist.setdefault(t, [])
+            if len(h) < HIST:
+                h.append([m["utc_date"][:16], m["competition"], m["home_id"], m["away_id"],
+                          m["home_goals"], m["away_goals"]])
+
     leagues = {}
     for code, lg in LEAGUES.items():
         season = con.execute("SELECT MAX(season) s FROM matches WHERE competition=?", (code,)).fetchone()["s"]
@@ -147,7 +161,7 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
 
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
                "problems": problems or [], "warnings": warnings or [],
-               "value": value_mod.summary(con), "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "backtest": backtest, "live": live,
+               "value": value_mod.summary(con), "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "hist": hist, "backtest": backtest, "live": live,
                "model": {"mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_odds": VALUE_ODDS,
                          "blend_w": (backtest or {}).get("blend", {}) and backtest["blend"]["w"]}}
     DOCS_DIR.mkdir(exist_ok=True)
