@@ -31,6 +31,11 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      # Najpierw test na danych syntetycznych: gdy kod jest zepsuty, przebieg kończy się tutaj,
+      # a w aplikacji zostaje poprzednia, działająca wersja strony i dane.
+      - name: Test kodu (bez internetu)
+        run: python tests/test_pipeline.py
+
       - name: Pobierz bazę z gałęzi "data"
         run: |
           if git fetch --depth=1 origin data; then

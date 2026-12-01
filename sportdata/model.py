@@ -142,7 +142,10 @@ def score_probs(probs, result):
     return ll, brier
 
 
-VALUE_EDGE = 0.10   # value = prognoza daje co najmniej 10% oczekiwanego zysku przy najlepszym kursie
+VALUE_EDGE = 0.10   # value = prognoza daje co najmniej 10% oczekiwanego zysku przy kursie odniesienia
+# Kurs odniesienia dla value: średni kurs rynku („avg”). Najlepszy kurs („Max”) to szczyt wielu, często zagranicznych
+# bukmacherów – value od niego wygląda w backteście świetnie, ale tego kursu zwykle nie da się zagrać w Polsce.
+VALUE_ODDS = "avg"
 VALUE_EDGES = (0.02, 0.05, 0.10, 0.15, 0.20)   # progi sprawdzane w backteście
 BLEND_GRID = [i / 20 for i in range(21)]       # waga modelu: 0 = same kursy, 1 = sam model
 
@@ -236,7 +239,8 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
                 add(lg["market"], mp, r); add(lg["model_m"], probs, r)
             pre = market_probs(m.get("odds_pre"))
             if pre:
-                pairs.append((probs, pre, m.get("odds_best") or m["odds_pre"], mp, r))
+                pairs.append((probs, pre, m.get("odds_best") or m["odds_pre"], mp, r,
+                              m.get("odds_avg") or m["odds_pre"]))
                 # kiedy nie ufać samemu modelowi: duża różnica względem rynku albo mało meczów drużyny
                 key = "rozbiezne" if max(abs(a - b) for a, b in zip(probs, pre)) >= TRUST_GAP else "zgodne"
                 few = min(model.n_matches.get(m["home"], 0), model.n_matches.get(m["away"], 0)) < FEW_MATCHES
@@ -277,28 +281,30 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
 def _blend_report(pairs, fmt, add, acc):
     """Waga łączenia modelu z rynkiem dobrana w backteście, jakość prognozy łączonej i value przy różnych progach.
     Value grane po najlepszym kursie (gdy jest), stawka 1 j."""
-    w = fit_blend([(p, m, r) for p, m, _, _, r in pairs])
+    w = fit_blend([(p, m, r) for p, m, _, _, r, _ in pairs])
     s = {"model": acc(), "market": acc(), "blend": acc(), "closing": acc()}
-    n_cl = 0
-    for p, m, _, cl, r in pairs:
+    for p, m, _, cl, r, _ in pairs:
         add(s["model"], p, r); add(s["market"], m, r); add(s["blend"], blend(p, m, w), r)
-    cl_rows = [(blend(p, m, w), cl, r) for p, m, _, cl, r in pairs if cl]
+    cl_rows = [(blend(p, m, w), cl, r) for p, m, _, cl, r, _ in pairs if cl]
     s2 = {"blend": acc(), "closing": acc()}
     for b, cl, r in cl_rows:
         add(s2["blend"], b, r); add(s2["closing"], cl, r)
-    grid = []
-    for edge in VALUE_EDGES:
-        n, profit = 0, 0.0
-        for p, m, odds, _, r in pairs:
-            v = value_bet(blend(p, m, w), odds, edge)
-            if v:
-                n += 1
-                profit += odds[v[0]] - 1 if v[0] == r else -1
-        grid.append({"edge": edge, "n": n, "profit": profit, "roi": profit / n if n else None})
+    def value_grid(col):   # col 2 = najlepszy kurs (Max), 5 = średni kurs rynku
+        grid = []
+        for edge in VALUE_EDGES:
+            n, hits, profit = 0, 0, 0.0
+            for row in pairs:
+                p, m, r, odds = row[0], row[1], row[4], row[col]
+                v = value_bet(blend(p, m, w), odds, edge)
+                if v:
+                    n += 1; hits += v[0] == r
+                    profit += odds[v[0]] - 1 if v[0] == r else -1
+            grid.append({"edge": edge, "n": n, "hits": hits, "profit": profit, "roi": profit / n if n else None})
+        return grid
     return {"w": w, "n": len(pairs), "model": fmt(s["model"], len(pairs)), "market": fmt(s["market"], len(pairs)),
             "blend": fmt(s["blend"], len(pairs)), "n_closing": len(cl_rows),
             "blend_vs_closing": {"blend": fmt(s2["blend"], len(cl_rows)), "closing": fmt(s2["closing"], len(cl_rows))},
-            "value": grid}
+            "value": value_grid(2), "value_avg": value_grid(5), "value_odds": VALUE_ODDS}
 
 
 def _ou_report(rows):

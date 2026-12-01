@@ -4,8 +4,8 @@ import re
 import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
-from . import odds as odds_mod, coupon as coupon_mod
-from .model import (outcome, score_probs, market_probs, market_probs2, value_bet, VALUE_EDGE,
+from . import odds as odds_mod, coupon as coupon_mod, value as value_mod
+from .model import (outcome, score_probs, market_probs, market_probs2, VALUE_EDGE, VALUE_ODDS,
                     TRUST_GAP, FEW_MATCHES)
 
 
@@ -45,12 +45,13 @@ def _standings(matches, teams):
     return rows
 
 
-def build(con, model, backtest, now, problems=None, coupon_bt=None):
+def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=None):
     teams = {r["id"]: dict(r) for r in con.execute("SELECT * FROM teams")}
     wx = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM weather")}
     preds = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM predictions")}
     inj = _injuries_by_team(con, teams)
     book = odds_mod.by_match(con)
+    vbets = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM value_bets")}
     team_out = {tid: {"name": t["short_name"] or t["name"], "crest": t["crest"]} for tid, t in teams.items()}
 
     def match_row(m):
@@ -66,10 +67,10 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None):
         o = book.get(m["id"])
         if o and (o["pre"] or o["closing"]):
             d["odds"] = [round(x, 2) for x in (o["pre"] or o["closing"])]
-            play = o["best"] or o["pre"]
-            v = value_bet([d["pred"][k] for k in ("p_home", "p_draw", "p_away")], play) if "pred" in d else None
-            if v:
-                d["value"] = {"i": v[0], "ev": v[1], "odds": round(play[v[0]], 2), "best": bool(o["best"])}
+        v = vbets.get(m["id"])   # typ value zapisany przed meczem (value.track) – ten sam przed i po meczu
+        if v:
+            d["value"] = {"i": v["pick"], "ev": v["ev"], "odds": round(v["odds"], 2),
+                          "max": round(v["odds_max"], 2) if v["odds_max"] and v["odds_max"] > v["odds"] + 0.005 else None}
         if o and o.get("ou_pre"):
             d["ou"] = {"odds": [round(x, 2) for x in o["ou_pre"]], "market": market_probs2(o["ou_pre"])[0]}
         # kiedy nie ufać samemu modelowi (progi sprawdzone w backteście, zob. zakładka Model)
@@ -103,7 +104,7 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None):
 
     # skuteczność prognoz zapisanych przed meczem (na żywo, nie backtest)
     live = {"n": 0, "log_loss": 0.0, "brier": 0.0, "hits": 0,
-            "market_n": 0, "model_ll_m": 0.0, "market_ll": 0.0, "bets": 0, "profit": 0.0}
+            "market_n": 0, "model_ll_m": 0.0, "market_ll": 0.0}
     for m in con.execute("""SELECT m.home_goals hg, m.away_goals ag, p.* FROM predictions p
                             JOIN matches m ON m.id=p.match_id WHERE m.status='FINISHED'"""):
         probs, r = [m["p_home"], m["p_draw"], m["p_away"]], outcome(m["hg"], m["ag"])
@@ -114,11 +115,6 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None):
         mp = market_probs(o.get("pre"))
         if mp:   # porównanie z rynkiem na kursach sprzed meczu (te same, które widać w aplikacji)
             live["market_n"] += 1; live["model_ll_m"] += ll; live["market_ll"] += score_probs(mp, r)[0]
-            play = o.get("best") or o["pre"]
-            v = value_bet(probs, play)
-            if v:
-                live["bets"] += 1
-                live["profit"] += play[v[0]] - 1 if v[0] == r else -1
     if live["n"]:
         for k in ("log_loss", "brier"):
             live[k] /= live["n"]
@@ -150,8 +146,9 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None):
         }
 
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
-               "problems": problems or [], "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "backtest": backtest, "live": live,
-               "model": {"mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE,
+               "problems": problems or [], "warnings": warnings or [],
+               "value": value_mod.summary(con), "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "backtest": backtest, "live": live,
+               "model": {"mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_odds": VALUE_ODDS,
                          "blend_w": (backtest or {}).get("blend", {}) and backtest["blend"]["w"]}}
     DOCS_DIR.mkdir(exist_ok=True)
     template = (DOCS_DIR.parent / "sportdata" / "dashboard_template.html").read_text(encoding="utf-8")
