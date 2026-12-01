@@ -16,6 +16,8 @@ def fetch_injuries(con, season):
     con.execute("DELETE FROM injuries WHERE fixture_date < ?", (today,))
     n = 0
     for code, lg in LEAGUES.items():
+        if not lg.get("apifootball"):
+            continue
         res = get_json(f"{BASE}/injuries", {"league": lg["apifootball"], "season": season},
                        headers={"x-apisports-key": APIFOOTBALL_KEY},
                        rate_key="api-football", min_interval=6.5)

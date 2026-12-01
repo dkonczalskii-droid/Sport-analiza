@@ -7,7 +7,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 from . import db, model as mdl, dashboard
 from .config import LEAGUES, UPCOMING_DAYS, iso
-from .sources import football_data, weather, injuries
+from .sources import football_data, football_data_csv, weather, injuries
 
 
 def current_season(now):
@@ -29,7 +29,22 @@ def step(name, fn, *args):
 def fetch_all(con, now):
     season = current_season(now)
     ok = 0
-    for code in LEAGUES:
+    csv_codes = [c for c, lg in LEAGUES.items() if lg["source"] == "football-data.co.uk"]
+    for code in csv_codes:
+        has_prev = con.execute("SELECT 1 FROM matches WHERE competition=? AND season=? LIMIT 1",
+                               (code, season - 1)).fetchone()
+        first = season if has_prev else season - 1   # pierwszy przebieg: też poprzedni sezon
+        if code in football_data_csv.MAIN and not has_prev:
+            step(f"{code}: sezon {season - 1}/{season - 1 - 1999:02d} (historia, football-data.co.uk)",
+                 football_data_csv.fetch_results, con, code, season - 1)
+            first = season
+        ok += step(f"{code}: wyniki (football-data.co.uk)",
+                   football_data_csv.fetch_results, con, code, first) is not None
+    if csv_codes:
+        step("terminarz (football-data.co.uk)", football_data_csv.fetch_fixtures, con, csv_codes, season)
+    for code, lg in LEAGUES.items():
+        if lg["source"] != "football-data.org":
+            continue
         # pierwszy przebieg: poprzedni sezon jako historia dla modelu
         has_prev = con.execute("SELECT 1 FROM matches WHERE competition=? AND season=? LIMIT 1",
                                (code, season - 1)).fetchone()

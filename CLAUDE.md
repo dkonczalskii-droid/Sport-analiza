@@ -18,6 +18,11 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 ## Źródła danych
 - football-data.org v4: wyniki i terminarz, darmowy plan, limit 10 zapytań/min (w kodzie 6,5 s odstępu).
   Ligi: PL, PD, SA, BL1, FL1, DED, PPL, ELC, CL.
+- football-data.co.uk (`sources/football_data_csv.py`): darmowe CSV, drugie źródło dla lig spoza darmowego planu
+  (POL, D2, T1 …). Wyniki 2× w tygodniu, terminarz tylko najbliższa kolejka, brak pucharów, tylko użytek prywatny.
+  Id drużyn i meczów to skrót z nazw (≥ 10^15, < 2^53), bo pliki nie mają id. Godziny w plikach: czas UK.
+- **Lista lig: `data/leagues.json`** (lista `ligi`, pole `source`; `mozliwe_ligi` = gotowe wpisy do skopiowania).
+  Właściciel edytuje ją sam na github.com, więc `config.load_leagues` zgłasza błędy po polsku.
 - Open-Meteo: pogoda w godzinie meczu (bez klucza).
 - Nominatim/OSM: współrzędne stadionów (1 zapytanie/s, wynik zapisywany w `teams`); ręczne poprawki w `data/venues.json`.
 - API-Football: kontuzje (opcjonalnie).

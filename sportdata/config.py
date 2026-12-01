@@ -1,4 +1,5 @@
 """Konfiguracja: ligi, okna czasowe, parametry modelu."""
+import json
 import os
 from pathlib import Path
 
@@ -7,18 +8,32 @@ DB_PATH = Path(os.environ.get("SPORTDATA_DB", ROOT / "data" / "sport.db"))
 DOCS_DIR = ROOT / "docs"
 VENUES_OVERRIDE = ROOT / "data" / "venues.json"
 
-# Kody football-data.org (darmowy plan) -> id ligi w API-Football (kontuzje, opcjonalnie)
-LEAGUES = {
-    "PL":  {"name": "Premier League",      "country": "gb", "apifootball": 39},
-    "PD":  {"name": "LaLiga",              "country": "es", "apifootball": 140},
-    "SA":  {"name": "Serie A",             "country": "it", "apifootball": 135},
-    "BL1": {"name": "Bundesliga",          "country": "de", "apifootball": 78},
-    "FL1": {"name": "Ligue 1",             "country": "fr", "apifootball": 61},
-    "DED": {"name": "Eredivisie",          "country": "nl", "apifootball": 88},
-    "PPL": {"name": "Primeira Liga",       "country": "pt", "apifootball": 94},
-    "ELC": {"name": "Championship",        "country": "gb", "apifootball": 40},
-    "CL":  {"name": "Liga Mistrzów",       "country": None, "apifootball": 2},
-}
+LEAGUES_FILE = ROOT / "data" / "leagues.json"
+SOURCES = ("football-data.org", "football-data.co.uk")
+
+
+def load_leagues(path=LEAGUES_FILE):
+    """Ligi z data/leagues.json (lista "ligi") -> {kod: {name, country, source, apifootball}}.
+    Plik jest edytowany ręcznie na github.com, więc błędy opisujemy po polsku."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"Błąd w {path.name}, wiersz {e.lineno}: {e.msg} (np. brak przecinka lub cudzysłowu).")
+    out = {}
+    for lg in data["ligi"]:
+        code, src = lg.get("code"), lg.get("source", "football-data.org")
+        if not code or not lg.get("name"):
+            raise SystemExit(f"Błąd w {path.name}: każda liga musi mieć \"code\" i \"name\" ({lg}).")
+        if src not in SOURCES:
+            raise SystemExit(f"Błąd w {path.name}: liga {code} ma nieznane źródło \"{src}\". Dozwolone: {', '.join(SOURCES)}.")
+        if code in out:
+            raise SystemExit(f"Błąd w {path.name}: liga {code} jest na liście dwa razy.")
+        out[code] = {"name": lg["name"], "country": lg.get("country"), "source": src,
+                     "apifootball": lg.get("apifootball")}
+    return out
+
+
+LEAGUES = load_leagues()
 
 FOOTBALL_DATA_TOKEN = os.environ.get("FOOTBALL_DATA_TOKEN", "")
 APIFOOTBALL_KEY = os.environ.get("APIFOOTBALL_KEY", "")  # opcjonalny – kontuzje

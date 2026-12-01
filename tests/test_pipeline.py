@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -52,6 +53,90 @@ def test_all():
     print(out)
 
 
+def test_leagues_file():
+    """data/leagues.json: poprawny plik, a błędy opisane zrozumiale (edytowany ręcznie na telefonie)."""
+    from sportdata import config
+    from sportdata.sources import football_data_csv as fdc
+    assert "PL" in config.LEAGUES and config.LEAGUES["POL"]["source"] == "football-data.co.uk"
+    data = json.loads(config.LEAGUES_FILE.read_text(encoding="utf-8"))
+    for lg in data["ligi"] + data["mozliwe_ligi"]:   # każdy kod z pliku musi istnieć w swoim źródle
+        if lg["source"] == "football-data.co.uk":
+            fdc.check_code(lg["code"])
+    bad = Path(tempfile.mkdtemp()) / "leagues.json"
+    for text, needle in [('{"ligi": [{"code": "X", "name": "X"} {"code": "Y"}]}', "przecinka"),
+                         ('{"ligi": [{"code": "X", "name": "X", "source": "abc"}]}', "nieznane źródło"),
+                         ('{"ligi": [{"code": "X", "name": "X"}, {"code": "X", "name": "X"}]}', "dwa razy")]:
+        bad.write_text(text, encoding="utf-8")
+        try:
+            config.load_leagues(bad)
+            raise AssertionError("powinien być błąd")
+        except SystemExit as e:
+            assert needle in str(e), e
+
+
+MAIN_CSV = """Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,FTR,HTHG,HTAG,HTR,B365H
+D2,01/08/2026,12:30,Hamburg,Hertha,2,1,H,1,0,H,1.9
+D2,08/08/2026,17:30,Hertha,Paderborn,0,0,D,0,0,D,2.1
+"""
+EXTRA_CSV = """\ufeffCountry,League,Season,Date,Time,Home,Away,HG,AG,Res,PSCH
+Poland,Ekstraklasa,2025/2026,20/05/2026,18:00,Legia,Lech Poznan,3,3,D,2.0
+Poland,Ekstraklasa,2026/2027,18/07/2026,19:30,Lech Poznan,Legia,1,2,A,1.8
+Poland,Ekstraklasa,2026/2027,25/07/2026,19:30,Legia,Rakow,,,,1.7
+Poland,Ekstraklasa,2019/2020,25/07/2019,19:30,Legia,Rakow,1,0,H,1.7
+"""
+FIX_MAIN = """Div,Date,Time,HomeTeam,AwayTeam,Referee,B365H
+D2,{d},12:30,Paderborn,Hamburg,,2.5
+E0,{d},15:00,Arsenal,Chelsea,,1.5
+"""
+FIX_EXTRA = """Country,League,Date,Time,Home,Away,PSCH
+Poland,Ekstraklasa,{d},18:00,Rakow,Lech Poznan,2.2
+Poland,Ekstraklasa,18/07/2026,19:30,Lech Poznan,Legia,1.8
+Sweden,Allsvenskan,{d},18:00,AIK,Malmo FF,2.2
+"""
+
+
+def test_csv_source():
+    """Drugie źródło (football-data.co.uk) na plikach przykładowych, bez internetu."""
+    from datetime import timedelta
+    from sportdata.sources import football_data_csv as fdc
+    d = (datetime.now(timezone.utc) + timedelta(days=3)).strftime("%d/%m/%y")
+    files = {"mmz4281/2627/D2.csv": MAIN_CSV, "new/POL.csv": EXTRA_CSV,
+             "fixtures.csv": FIX_MAIN.format(d=d), "new_league_fixtures.csv": FIX_EXTRA.format(d=d)}
+    asked = []
+    fdc._get = lambda path: asked.append(path) or files[path]
+    con = db.connect(Path(tempfile.mkdtemp()) / "csv.db")
+
+    assert fdc.fetch_results(con, "D2", 2026) == 2
+    assert fdc.fetch_results(con, "POL", 2025) == 2        # 2019 pominięty, mecz bez wyniku pominięty
+    assert fdc.fetch_results(con, "POL", 2025) == 2        # ponowny przebieg niczego nie dubluje
+    assert fdc.fetch_fixtures(con, ["D2", "POL"], 2026) == 3  # bez E0 i Szwecji
+    q = lambda sql, *a: con.execute(sql, a).fetchall()
+    assert len(q("SELECT * FROM matches")) == 6
+    # zapowiedź meczu, który ma już wynik, nie kasuje wyniku
+    r = q("SELECT m.* FROM matches m JOIN teams h ON h.id=m.home_id WHERE h.name='Lech Poznan' AND m.season=2026")[0]
+    assert r["status"] == "FINISHED" and (r["home_goals"], r["away_goals"]) == (1, 2)
+    # czas UK -> UTC (lato: UTC+1) i sezon jako rok startu
+    hamburg = q("SELECT * FROM matches WHERE competition='D2' AND season=2026 ORDER BY utc_date")[0]
+    assert hamburg["utc_date"] == "2026-08-01T11:30:00Z" and hamburg["ht_home"] == 1
+    assert {r["season"] for r in q("SELECT season FROM matches WHERE competition='POL'")} == {2025, 2026}
+    # ta sama drużyna = to samo id w wynikach i terminarzu; id bezpieczne dla JavaScriptu
+    assert len(q("SELECT * FROM teams WHERE name='Legia'")) == 1
+    assert all(fdc.ID_BASE <= r["id"] < 2 ** 53 for r in q("SELECT id FROM matches UNION SELECT id FROM teams"))
+    # ponowny terminarz (np. przełożony mecz) nie zostawia starych zapowiedzi
+    files["fixtures.csv"] = "Div,Date,Time,HomeTeam,AwayTeam\n"
+    fdc.fetch_fixtures(con, ["D2", "POL"], 2026)
+    assert not q("SELECT * FROM matches WHERE competition='D2' AND status!='FINISHED'")
+    assert len(q("SELECT * FROM matches WHERE competition='POL' AND status='TIMED'")) == 1
+    try:
+        fdc.check_code("XYZ")
+        raise AssertionError("powinien być błąd")
+    except ValueError:
+        pass
+    print("football-data.co.uk:", len(q("SELECT * FROM matches")), "meczów,", len(asked), "pobrań")
+
+
 if __name__ == "__main__":
+    test_leagues_file()
+    test_csv_source()
     test_all()
     print("OK")
