@@ -61,6 +61,14 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   backtest 1.12.2026 (916 meczów): przy różnicy ≥ 10 pp log-loss model 0,976 vs kursy 0,916 (217 meczów), przy zgodzie
   0,988 vs 0,984; mało danych 1,000 vs 0,989. Odrzucone w testach: Dixon-Coles (gałąź `dixon-coles`), inny half-life
   i prior, Elo jako dodatek (zysk w granicach szumu).
+- Kupon dnia (`sportdata/coupon.py`, tabele `coupons` i `coupon_legs`, zakładka „Kupon”): raz dziennie (czas polski)
+  `LEGS` = 3 typy o najwyższym prawdopodobieństwie z meczów do końca jutra, rynek 1X2 (prognoza łączona) albo O/U 2,5
+  (rynek łączony z modelem wagą z backtestu O/U), p ≥ `MIN_PROB` 0,55, kurs ≥ `MIN_ODDS` 1,25, bez meczów z ⚠️.
+  Kurs = „pre” (Pinnacle/średnia), nie najlepszy, bo kupon gra się u jednego bukmachera. Raz zapisany się nie zmienia;
+  „none” (brak kuponu) jest ponawiany w kolejnym przebiegu. Rozliczenie w każdym przebiegu; mecz bez wyniku 3 dni po
+  terminie = zwrot (kurs 1). Kupon wymaga kursów sprzed meczu, a te są w plikach football-data.co.uk zwykle od wtorku
+  (mecze w tygodniu) i piątku (weekend), więc w inne dni kupon bywa pusty. Backtest 1.12.2026 (69 dni z kursami):
+  26 trafionych przy 22,8 oczekiwanych, średni kurs 2,61, wynik −3,2 j. (−5% na kupon) – zgodnie z marżą, nie zysk.
 - Pure Python, bez numpy.
 - Prognozy zapisywane **przed** meczem (tabela `predictions`) → uczciwa ocena „na żywo”.
 - Backtest kroczący (12 tygodni) vs stałe częstości 1X2.

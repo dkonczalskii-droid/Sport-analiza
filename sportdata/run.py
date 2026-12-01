@@ -5,7 +5,7 @@ import argparse
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
-from . import db, model as mdl, dashboard, odds, health
+from . import db, model as mdl, dashboard, odds, health, coupon
 from .config import LEAGUES, UPCOMING_DAYS, iso
 from .sources import football_data, football_data_csv, schedules, cups, weather, injuries
 
@@ -144,11 +144,15 @@ def main():
     blend_w = blend_w.get("w", 1.0)
     print(f"  waga modelu w prognozie łączonej z kursami: {blend_w:.2f} (0 = same kursy, 1 = sam model)")
     step("prognozy", predict_upcoming, con, model, now, blend_w)
+    # kupon dnia: najpierw rozliczenie poprzednich (wyniki już pobrane), potem nowy – raz dziennie, bez poprawek
+    step("rozliczenie kuponów", coupon.settle, con, now)
+    step("kupon dnia", coupon.make_today, con, model, now, odds.by_match(con), ((bt or {}).get("ou") or {}).get("w", 0.0))
+    coupon_bt = step("backtest kuponu", coupon.backtest, played, now, 52)
     problems = None
     if not args.offline:
         problems = health.check(con, FAILED, now, current_season(now))
         step("kontrola lig", health.report, problems)
-    step("dashboard", dashboard.build, con, model, bt, now, problems)
+    step("dashboard", dashboard.build, con, model, bt, now, problems, coupon_bt)
     if fetched == 0:
         sys.exit("Nie udało się pobrać żadnej ligi – sprawdź FOOTBALL_DATA_TOKEN i log powyżej.")
 

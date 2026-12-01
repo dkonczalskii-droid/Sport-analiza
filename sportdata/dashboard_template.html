@@ -112,6 +112,19 @@ p.warn { margin: 8px 16px; padding: 8px 12px; border-radius: 10px; font-size: 13
   background: color-mix(in srgb, var(--away) 12%, transparent); border: 1px solid var(--away); }
 .warn ul { margin: 4px 0 0; padding-left: 18px; }
 .note { font-size: 12px; color: var(--muted); }
+.cp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cp-head h2 { margin: 0; font-size: 17px; }
+.badge { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+.badge.won { background: var(--good); color: #fff; } .badge.lost { background: var(--bad); color: #fff; }
+.leg { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.leg .teams .team { font-size: 14px; }
+.leg .pick { text-align: right; flex: none; font-size: 13px; }
+.leg .pick b { font-size: 15px; }
+.leg .st { flex: none; width: 54px; text-align: center; font-size: 12px; font-weight: 600; }
+.cp-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0 4px; text-align: center; }
+.cp-sum div { background: var(--chip); border-radius: 10px; padding: 8px 4px; }
+.cp-sum b { display: block; font-size: 19px; }
+.cp-sum span { font-size: 11px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -124,7 +137,7 @@ p.warn { margin: 8px 16px; padding: 8px 12px; border-radius: 10px; font-size: 13
 <nav id="nav"></nav>
 <script>
 const D = /*__DATA__*/null;
-const TABS = [["upcoming","📅","Mecze"],["results","✅","Wyniki"],["table","🏆","Tabele"],["ratings","📈","Siła"],["model","🎯","Model"]];
+const TABS = [["upcoming","📅","Mecze"],["results","✅","Wyniki"],["table","🏆","Tabele"],["ratings","📈","Siła"],["coupon","🎟️","Kupon"],["model","🎯","Model"]];
 const S = { tab: "upcoming", league: "ALL" };
 try { Object.assign(S, JSON.parse(localStorage.getItem("sd-state") || "{}")); } catch (e) {}
 const save = () => { try { localStorage.setItem("sd-state", JSON.stringify(S)); } catch (e) {} };
@@ -332,13 +345,72 @@ function model() {
   return h;
 }
 
-const VIEWS = { upcoming, results, table: tables, ratings, model };
+
+// kupon dnia: wybierany i rozliczany w Pythonie (sportdata/coupon.py), raz dziennie, bez poprawek po fakcie
+const CP_ST = { pending: "w grze", won: "wygrany", lost: "przegrany", void: "zwrot", none: "brak kuponu" };
+const plDay = d => new Date(d + "T12:00:00").toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long" });
+const signPct = x => (x >= 0 ? "+" : "−") + Math.abs(Math.round(x * 100)) + "%";
+const units = x => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(2) + " j.";
+function legStatus(l) {
+  if (l.result === "won") return `<span class="hit">✓ ${l.hg}:${l.ag}</span>`;
+  if (l.result === "lost") return `<span class="miss">✗ ${l.hg}:${l.ag}</span>`;
+  if (l.result === "void") return `<span>zwrot</span>`;
+  if (l.status === "IN_PLAY" || l.status === "PAUSED") return `<span class="tag">LIVE</span>`;
+  if (l.date && new Date(l.date) < new Date()) return `<span>czeka na wynik</span>`;
+  return `<span>${time(l.date)}</span>`;
+}
+function couponCard(c, big) {
+  if (c.status === "none") return `<div class="card"><div class="cp-head"><h2>${esc(plDay(c.day))}</h2><span class="badge">brak kuponu</span></div>
+    <p class="note">Za mało meczów z kursami, w których jeden typ ma co najmniej ${pct(D.coupon.rules.min_prob)} szans przy kursie ≥ ${D.coupon.rules.min_odds.toFixed(2)}.
+    Kursy przed meczem pojawiają się zwykle we wtorki (mecze w tygodniu) i w piątki (weekend), więc w inne dni kupon bywa pusty.</p></div>`;
+  const ev = c.prob * c.odds - 1, oneIn = Math.max(1, Math.round(1 / c.prob));
+  const legs = c.legs.map(l => `<div class="leg"><div class="teams">${tm(l.home)}${tm(l.away)}
+      <div class="stats" style="margin-top:2px"><span>${esc(leagueName(l.comp))} · ${l.date ? new Date(l.date).toLocaleDateString("pl-PL", { weekday: "short", day: "numeric", month: "numeric" }) : ""}</span></div></div>
+      <div class="pick">typ <b>${esc(l.label)}</b><br>kurs <b>${l.odds.toFixed(2)}</b> · ${pct(l.prob)}</div>
+      <div class="st">${legStatus(l)}</div></div>`).join("");
+  const res = c.status === "won" ? `<p class="hit"><b>Wygrany: ${units(c.payout - 1)}</b> przy stawce 1 j.</p>`
+    : c.status === "lost" ? `<p class="miss"><b>Przegrany: −1 j.</b></p>` : c.status === "void" ? `<p>Wszystkie mecze odwołane – zwrot stawki.</p>` : "";
+  return `<div class="card"><div class="cp-head"><h2>${big ? "Kupon na " : ""}${esc(plDay(c.day))}</h2><span class="badge ${c.status}">${CP_ST[c.status]}</span></div>
+    ${big ? `<div class="cp-sum"><div><b>${c.odds.toFixed(2)}</b><span>kurs łączny</span></div>
+      <div><b>${pct(c.prob)}</b><span>szansa, że wejdzie</span></div>
+      <div><b class="${ev >= 0 ? "hit" : "miss"}">${signPct(ev)}</b><span>oczekiwany wynik</span></div></div>
+      <p class="note">Mniej więcej 1 kupon na ${oneIn} wchodzi w całości. Szansa = prognoza (model połączony z kursami) dla każdego typu, pomnożona przez siebie.
+      ${ev < 0 ? "Oczekiwany wynik jest ujemny, bo marża bukmachera mnoży się przez liczbę meczów: to zabawa, a nie sposób na zarobek." : ""}</p>`
+      : `<div class="stats"><span>kurs <b>${c.odds.toFixed(2)}</b></span><span>szansa <b>${pct(c.prob)}</b></span></div>`}
+    ${legs}${res}</div>`;
+}
+function coupon() {
+  const C = D.coupon;
+  if (!C || !C.coupons.length) return `<div class="empty">Pierwszy kupon pojawi się po najbliższej aktualizacji danych.</div>`;
+  const [last, ...rest] = C.coupons;
+  const open = rest.filter(c => c.status === "pending"), past = rest.filter(c => c.status !== "pending" && c.status !== "none");
+  let h = couponCard(last, true);
+  h += `<p class="note">Zasady: z meczów do końca jutra wybieram ${C.rules.legs} typy (1X2 albo Over/Under 2,5) o najwyższym prawdopodobieństwie, każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
+    Kurs = Pinnacle albo średnia rynku sprzed meczu. Kupon zapisuję raz dziennie i potem go nie zmieniam. Wyniki odświeżają się przy każdej aktualizacji danych (rano i wieczorem), nie w czasie rzeczywistym.</p>`;
+  if (open.length) h += `<div class="day">Jeszcze w grze</div><div class="grid">${open.map(c => couponCard(c, false)).join("")}</div>`;
+  const s = C.stats, kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  h += `<div class="day">Bilans kuponów (stawka 1 j.)</div>`;
+  h += s.n ? `<div class="kpis">${kpi(`${s.won} / ${s.n}`, "kupony trafione")}${kpi(s.expected.toFixed(1), "oczekiwano trafionych")}
+      ${kpi(units(s.profit), `wynik (${signPct(s.profit / s.n)} na kupon)`)}${kpi(`${s.legs_won} / ${s.legs}`, `typy trafione (oczekiwano ${s.legs_expected.toFixed(1)})`)}</div>
+      <p class="note">Gdy trafionych jest mniej więcej tyle, ile oczekiwano, prognozy są dobrze skalibrowane. Na kilkudziesięciu kuponach wynik to w dużej mierze przypadek.</p>`
+    : `<div class="card note">Pojawi się po rozliczeniu pierwszych kuponów.</div>`;
+  const b = C.backtest;
+  if (b && b.n) h += `<div class="day">Te same zasady na historii (${b.n} dni z kuponem)</div><div class="kpis">
+      ${kpi(`${b.won} / ${b.n}`, `trafione (oczekiwano ${b.expected.toFixed(1)})`)}${kpi(b.avg_odds.toFixed(2), "średni kurs kuponu")}
+      ${kpi(units(b.profit), `wynik (${signPct(b.roi)} na kupon)`)}</div>
+      <p class="note">Backtest: kupon z meczów jednego dnia, szanse z kursów sprzed meczu bez marży (prognoza łączona prawie się z nimi pokrywa). Nie uwzględnia ostrzeżeń ⚠️ ani pucharów.</p>`;
+  if (past.length) h += `<div class="day">Historia</div><div class="grid">${past.map(c => couponCard(c, false)).join("")}</div>`;
+  return h;
+}
+
+const VIEWS = { upcoming, results, table: tables, ratings, coupon, model };
 
 function render() {
   const [, , title] = TABS.find(t => t[0] === S.tab);
   $("title").textContent = title;
   $("sub").textContent = "Aktualizacja: " + new Date(D.generated).toLocaleString("pl-PL");
   const codes = ["ALL", ...Object.keys(D.leagues)];
+  $("chips").style.display = S.tab === "coupon" ? "none" : "";   // kupon obejmuje wszystkie ligi
   $("chips").innerHTML = codes.map(c => `<button class="chip ${S.league === c ? "on" : ""}" data-l="${c}">${c === "ALL" ? "Wszystkie" : esc(leagueName(c))}</button>`).join("");
   $("nav").innerHTML = TABS.map(([k, icon, label]) => `<button class="${S.tab === k ? "on" : ""}" data-t="${k}"><span>${icon}</span>${label}</button>`).join("");
   const pr = D.problems || [];
