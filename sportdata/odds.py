@@ -1,6 +1,7 @@
 """Kursy bukmacherów 1X2 i Over/Under 2,5 z plików football-data.co.uk: zapis, dopasowanie do meczów, value.
 
 - Przed meczem ("pre"): Pinnacle, a gdy go brak średnia rynku albo Bet365 – to są kursy, które da się zagrać.
+  W sezonie 2026/27 pliki nie mają kolumn Pinnacle, więc w praktyce „pre” = średnia rynku (pre_src = "Avg").
 - Zamknięcia ("closing"): ostatnie kursy przed startem; najtrudniejszy punkt odniesienia dla modelu.
 Kursy trzymamy w osobnej tabeli z kluczem (rozgrywki, gospodarz, gość, dzień), a do meczu dopasowujemy je
 z tolerancją ±2 dni – terminarz z innego źródła może mieć mecz o innej godzinie albo przesunięty o dzień."""

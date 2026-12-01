@@ -5,7 +5,7 @@ import argparse
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
-from . import db, model as mdl, dashboard, odds, health, coupon, value
+from . import db, model as mdl, dashboard, odds, health, coupon, value, clv
 from .config import LEAGUES, UPCOMING_DAYS, iso
 from .sources import football_data, football_data_csv, schedules, cups, weather, injuries
 
@@ -103,25 +103,46 @@ def finished_matches(con):
 
 def predict_upcoming(con, model, now, blend_w=1.0):
     """Prognozy na najbliższe dni. Gdy mecz ma kursy przed meczem, prognoza = model połączony z rynkiem
-    (waga modelu `blend_w` dobrana w backteście); bez kursów – sam model."""
+    (waga modelu `blend_w` dobrana w backteście); bez kursów – sam model.
+    `predictions` trzyma ostatnią prognozę sprzed startu (rozegranych meczów nie ruszamy), a każda nowa prognoza
+    (inna wersja modelu, inne liczby albo kurs) jest dopisywana do `prediction_log` – historia się nie gubi."""
     book = odds.by_match(con)
     horizon = iso(now + timedelta(days=UPCOMING_DAYS))
     rows = con.execute("""SELECT id, competition, home_id, away_id FROM matches
                           WHERE status IN ('SCHEDULED','TIMED') AND utc_date > ? AND utc_date < ?""",
                        (iso(now), horizon)).fetchall()
     stamp = now.isoformat(timespec="seconds")
+    ver = mdl.version()
+    logged = 0
     for r in rows:
         p = model.predict(r["home_id"], r["away_id"], r["competition"])
         raw = [p["p_home"], p["p_draw"], p["p_away"]]
-        market = mdl.market_probs((book.get(r["id"]) or {}).get("pre"))
+        pre = (book.get(r["id"]) or {}).get("pre")
+        market = mdl.market_probs(pre)
         final = mdl.blend(raw, market, blend_w)
+        w = blend_w if market else 1.0
+        taken = pre if market else (None, None, None)
         # nadpisujemy tylko przed meczem → w bazie zostaje ostatnia prognoza sprzed startu
         con.execute("""INSERT OR REPLACE INTO predictions (match_id, p_home, p_draw, p_away, exp_home, exp_away,
-                           p_over25, p_btts, top_score, created_at, m_home, m_draw, m_away, blend_w)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                           p_over25, p_btts, top_score, created_at, m_home, m_draw, m_away, blend_w,
+                           model_version, odds_h, odds_d, odds_a)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (r["id"], *final, p["exp_home"], p["exp_away"], p["p_over25"], p["p_btts"], p["top_score"],
-                     stamp, *raw, blend_w if market else 1.0))
+                     stamp, *raw, w, ver, *taken))
+        last = con.execute("""SELECT model_version, p_home, p_draw, p_away, m_home, odds_h, odds_d, odds_a
+                              FROM prediction_log WHERE match_id=? ORDER BY created_at DESC LIMIT 1""",
+                           (r["id"],)).fetchone()
+        sig = lambda v: tuple(None if x is None else round(x, 4) for x in v)
+        if last is None or last["model_version"] != ver or \
+                sig(last[1:]) != sig((*final, raw[0], *taken)):
+            con.execute("""INSERT OR IGNORE INTO prediction_log VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (r["id"], stamp, ver, *final, *raw, w, p["exp_home"], p["exp_away"], p["p_over25"], *taken))
+            logged += 1
+    con.execute("""INSERT INTO model_versions (version, first_seen, last_seen, notes) VALUES (?,?,?,?)
+                   ON CONFLICT(version) DO UPDATE SET last_seen=excluded.last_seen""",
+                (ver, stamp, stamp, mdl.MODEL_NOTES.get(mdl.MODEL_VERSION)))
     con.commit()
+    print(f"  wersja modelu {ver}: {len(rows)} prognoz, {logged} nowych wpisów w historii prognoz")
     return len(rows)
 
 

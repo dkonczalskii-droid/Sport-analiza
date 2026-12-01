@@ -54,6 +54,8 @@ header > div { flex: 1; min-width: 0; }
   background: #fef3c7; color: #92400e; }
 @media (prefers-color-scheme: dark) { .offline { background: #3a2f12; color: #fcd34d; } }
 .mut { color: var(--muted); font-size: 11px; }
+.ci { white-space: nowrap; }
+.kpi .ci { display: block; font-weight: 400; margin-top: 2px; }
 header h1 { margin: 0; font-size: 22px; }
 header .sub { color: var(--muted); font-size: 12px; }
 .chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 16px; scrollbar-width: none; }
@@ -173,6 +175,10 @@ const time = d => new Date(d).toLocaleTimeString("pl-PL", { hour: "2-digit", min
 const day = d => new Date(d).toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long" });
 const WX = c => c === 0 ? "☀️" : c <= 3 ? "⛅" : c <= 48 ? "🌫️" : c <= 57 ? "🌦️" : c <= 67 ? "🌧️" : c <= 77 ? "❄️" : c <= 82 ? "🌦️" : c <= 86 ? "🌨️" : "⛈️";
 const leagueName = c => D.leagues[c]?.name || c;
+// przedziały ufności 95%: „−9,9% (−21…+2)” – gdy przedział obejmuje zero, nie wiadomo nawet, czy to zysk, czy strata
+const pp1 = x => (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(1).replace(".", ",");
+const ci = (lo, hi, f = pp1) => lo == null || hi == null ? "" : `<span class="mut ci">(${f(lo)}…${f(hi)})</span>`;
+const pctCi = (lo, hi) => lo == null ? "" : `<span class="mut ci">(${Math.round(lo * 100)}–${Math.round(hi * 100)}%)</span>`;
 
 function filt(list) {
   if (S.league === "FAV") return list.filter(m => isFav(m.home) || isFav(m.away));
@@ -380,17 +386,19 @@ function model() {
   const kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
   const f3 = x => x.toFixed(3), sign = x => (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(1) + "%";
   let h = `<div class="day">Prognozy zapisane przed meczem</div>`;
-  h += l.n ? `<div class="kpis">${kpi(l.n, "ocenionych meczów")}${kpi(pct(l.accuracy), "trafność typu 1X2")}
+  h += l.n ? `<div class="kpis">${kpi(l.n, "ocenionych meczów")}${kpi(pct(l.accuracy) + (l.accuracy_ci ? pctCi(...l.accuracy_ci) : ""), "trafność typu 1X2 (przedział 95%)")}
       ${kpi(f3(l.log_loss), "log-loss (niżej = lepiej)")}${kpi(f3(l.brier), "Brier (niżej = lepiej)")}</div>`
     : `<div class="card note">Pojawi się, gdy rozegrane zostaną pierwsze mecze z zapisanymi prognozami.</div>`;
   if (l.market_n) {
-    h += `<div class="kpis">${kpi(`${f3(l.model_ll_m)} / ${f3(l.market_ll)}`, `log-loss prognoza / bukmacher (${l.market_n} meczów z kursami)`)}</div>`;
+    h += `<div class="kpis">${kpi(`${f3(l.model_ll_m)} / ${f3(l.market_ll)}` + (l.diff_ci ? `<span class="mut ci">różnica ${f3(l.model_ll_m - l.market_ll)} (${f3(l.diff_ci[0])}…${f3(l.diff_ci[1])})</span>` : ""), `log-loss prognoza / bukmacher (${l.market_n} meczów z kursami)`)}</div>`;
   }
   h += valueLive();
+  h += clvSection();
+  h += versionsSection();
   if (b && b.n) {
     h += `<div class="day">Backtest: ostatnie ${b.weeks} tygodni (${b.n} meczów)</div><div class="card"><table>
       <tr><th class="l"></th><th>Trafność</th><th>Log-loss</th><th>Brier</th></tr>
-      <tr><td class="l"><b>Model</b></td><td>${pct(b.model.accuracy)}</td><td>${f3(b.model.log_loss)}</td><td>${f3(b.model.brier)}</td></tr>
+      <tr><td class="l"><b>Model</b></td><td>${pct(b.model.accuracy)}${b.accuracy_ci ? "<br>" + pctCi(...b.accuracy_ci) : ""}</td><td>${f3(b.model.log_loss)}</td><td>${f3(b.model.brier)}</td></tr>
       <tr><td class="l">Punkt odniesienia*</td><td>${pct(b.baseline.accuracy)}</td><td>${f3(b.baseline.log_loss)}</td><td>${f3(b.baseline.brier)}</td></tr>
     </table><p class="note">* zawsze te same częstości 1/X/2 z historii. Model jest coś wart tylko wtedy, gdy wyraźnie go bije.</p></div>`;
     if (b.market) {
@@ -399,7 +407,8 @@ function model() {
         <tr><th class="l"></th><th>Trafność</th><th>Log-loss</th><th>Brier</th></tr>
         <tr><td class="l"><b>Model</b></td><td>${pct(M.model.accuracy)}</td><td>${f3(M.model.log_loss)}</td><td>${f3(M.model.brier)}</td></tr>
         <tr><td class="l">Bukmacher</td><td>${pct(M.market.accuracy)}</td><td>${f3(M.market.log_loss)}</td><td>${f3(M.market.brier)}</td></tr>
-      </table><p class="note">Kursy zamknięcia to najtrudniejszy punkt odniesienia: rynek zna już składy i wszystkie informacje.</p></div>`;
+      </table><p class="note">Kursy zamknięcia to najtrudniejszy punkt odniesienia: rynek zna już składy i wszystkie informacje.
+        ${b.market_diff && b.market_diff.lo != null ? `Różnica log-loss model − bukmacher: <b>${b.market_diff.diff >= 0 ? "+" : "−"}${Math.abs(b.market_diff.diff).toFixed(3)}</b> na mecz, przedział 95%: ${b.market_diff.lo.toFixed(3)}…${b.market_diff.hi.toFixed(3)}. ${b.market_diff.lo > 0 ? "Cały przedział powyżej zera: bukmacher jest <b>pewnie lepszy</b>." : b.market_diff.hi < 0 ? "Cały przedział poniżej zera: model pewnie lepszy." : "Przedział obejmuje zero: różnicy nie da się rozstrzygnąć."}` : ""}</p></div>`;
     }
     if (b.blend) {
       const B = b.blend, C = B.blend_vs_closing;
@@ -408,13 +417,14 @@ function model() {
         <tr><td class="l">przed meczem</td><td>${f3(B.model.log_loss)}</td><td>${f3(B.market.log_loss)}</td><td><b>${f3(B.blend.log_loss)}</b></td></tr>
         ${B.n_closing ? `<tr><td class="l">vs zamknięcie</td><td></td><td>${f3(C.closing.log_loss)}</td><td>${f3(C.blend.log_loss)}</td></tr>` : ""}
       </table><p class="note">Waga modelu: <b>${Math.round(B.w * 100)}%</b>, kursów: <b>${Math.round((1 - B.w) * 100)}%</b> (dobierana w każdej aktualizacji tak, żeby log-loss był najniższy). Pasek szans przy meczu pokazuje prognozę łączoną, gdy mecz ma kursy.</p></div>`;
-      const cell = v => v.n ? `<td class="${v.profit >= 0 ? "hit" : "miss"}">${v.n} · ${sign(v.roi)}</td>` : "<td>–</td>";
+      const cell = v => v.n ? `<td class="${v.profit >= 0 ? "hit" : "miss"}">${v.n} · ${sign(v.roi)}<br>${ci(v.roi_lo, v.roi_hi)}<br><span class="mut">DD ${v.max_dd.toFixed(1).replace(".", ",")} j.</span></td>` : "<td>–</td>";
       const avg = B.value_avg || [];
       h += `<div class="day">Value w backteście (stawka 1 j.)</div><div class="card"><table>
         <tr><th class="l">Próg</th><th>Średni kurs</th><th>Najlepszy kurs</th></tr>
         ${B.value.map((v, i) => `<tr><td class="l">${v.edge === D.model.value_edge ? "<b>" : ""}≥ ${Math.round(v.edge * 100)}%${v.edge === D.model.value_edge ? " (w aplikacji)</b>" : ""}</td>
           ${avg[i] ? cell(avg[i]) : "<td>–</td>"}${cell(v)}</tr>`).join("")}
-      </table><p class="note">Liczba zakładów · wynik na zakład. Aplikacja liczy value od <b>średniego kursu</b> rynku, bo taki da się realnie zagrać. „Najlepszy kurs” to szczyt wielu, często zagranicznych bukmacherów: wygląda lepiej, ale zwykle jest niedostępny. W Polsce dochodzi jeszcze 12% podatku od stawki. Ujemny wynik znaczy, że prognoza nie znajduje błędów rynku.</p></div>`;
+      </table><p class="note">Liczba zakładów · wynik na zakład. Aplikacja liczy value od <b>średniego kursu</b> rynku, bo taki da się realnie zagrać. „Najlepszy kurs” to szczyt wielu, często zagranicznych bukmacherów: wygląda lepiej, ale zwykle jest niedostępny. W Polsce dochodzi jeszcze 12% podatku od stawki. Ujemny wynik znaczy, że prognoza nie znajduje błędów rynku.
+        W nawiasie przedział ufności 95% wyniku na zakład (gdy obejmuje zero, wynik może być przypadkiem); DD = maksymalny drawdown, czyli największy spadek bilansu od szczytu.</p></div>`;
     }
     if (b.trust) {
       const T_ = b.trust, row = (k, label) => T_[k] ? `<tr><td class="l">${label}</td><td>${T_[k].n}</td><td>${f3(T_[k].model)}</td><td>${f3(T_[k].market)}</td></tr>` : "";
@@ -430,7 +440,7 @@ function model() {
         <tr><td class="l">przed meczem</td><td>${f3(O.model)}</td><td>${f3(O.market)}</td><td><b>${f3(O.blend)}</b></td></tr>
         ${O.n_closing ? `<tr><td class="l">vs zamknięcie</td><td>${f3(O.model_vs_closing)}</td><td>${f3(O.closing)}</td><td></td></tr>` : ""}
       </table><p class="note">Waga modelu w O/U: <b>${Math.round(O.w * 100)}%</b>. Value po najlepszym kursie (1 j.):
-        ${O.value.map(v => `≥${Math.round(v.edge * 100)}%: ${v.n} zakł., ${v.profit >= 0 ? "+" : "−"}${Math.abs(v.profit).toFixed(1)} j.`).join(" · ")}.
+        ${O.value.map(v => `≥${Math.round(v.edge * 100)}%: ${v.n} zakł., ${v.profit >= 0 ? "+" : "−"}${Math.abs(v.profit).toFixed(1)} j.${v.n > 1 ? ` ${ci(v.roi_lo, v.roi_hi)}, DD ${v.max_dd.toFixed(1)}` : ""}`).join(" · ")}.
         Sam model (≥${Math.round(D.model.value_edge * 100)}%): ${O.value_model_only.n} zakł., ${O.value_model_only.profit >= 0 ? "+" : "−"}${Math.abs(O.value_model_only.profit).toFixed(1)} j.</p></div>`;
     }
     if (b.calibration) h += `<div class="day">Kalibracja prognoz (backtest)</div><div class="card">${calibChart(b.calibration)}</div>`;
@@ -492,18 +502,19 @@ function coupon() {
   const open = rest.filter(c => c.status === "pending"), past = rest.filter(c => c.status !== "pending" && c.status !== "none");
   let h = couponCard(last, true);
   h += `<p class="note">Zasady: z meczów do końca jutra wybieram ${C.rules.legs} typy (1X2 albo Over/Under 2,5) o najwyższym prawdopodobieństwie, każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
-    Kurs = Pinnacle albo średnia rynku sprzed meczu. Kupon zapisuję raz dziennie i potem go nie zmieniam. Wyniki odświeżają się przy każdej aktualizacji danych (rano i wieczorem), nie w czasie rzeczywistym.</p>`;
+    Kurs = średnia rynku sprzed meczu (z football-data.co.uk). Kupon zapisuję raz dziennie i potem go nie zmieniam. Wyniki odświeżają się przy każdej aktualizacji danych (rano i wieczorem), nie w czasie rzeczywistym.</p>`;
   if (open.length) h += `<div class="day">Jeszcze w grze</div><div class="grid">${open.map(c => couponCard(c, false)).join("")}</div>`;
   const s = C.stats, kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
   h += `<div class="day">Bilans kuponów (stawka 1 j.)</div>`;
   h += s.n ? `<div class="kpis">${kpi(`${s.won} / ${s.n}`, "kupony trafione")}${kpi(s.expected.toFixed(1), "oczekiwano trafionych")}
-      ${kpi(units(s.profit), `wynik (${signPct(s.profit / s.n)} na kupon)`)}${kpi(`${s.legs_won} / ${s.legs}`, `typy trafione (oczekiwano ${s.legs_expected.toFixed(1)})`)}</div>
+      ${kpi(units(s.profit) + (s.n > 1 ? ci(s.roi_lo, s.roi_hi) : ""), `wynik (${signPct(s.profit / s.n)} na kupon, maks. spadek ${s.max_dd.toFixed(1)} j.)`)}${kpi(`${s.legs_won} / ${s.legs}`, `typy trafione (oczekiwano ${s.legs_expected.toFixed(1)})`)}</div>
       <p class="note">Gdy trafionych jest mniej więcej tyle, ile oczekiwano, prognozy są dobrze skalibrowane. Na kilkudziesięciu kuponach wynik to w dużej mierze przypadek.</p>`
     : `<div class="card note">Pojawi się po rozliczeniu pierwszych kuponów.</div>`;
   const b = C.backtest;
   if (b && b.n) h += `<div class="day">Te same zasady na historii (${b.n} dni z kuponem)</div><div class="kpis">
       ${kpi(`${b.won} / ${b.n}`, `trafione (oczekiwano ${b.expected.toFixed(1)})`)}${kpi(b.avg_odds.toFixed(2), "średni kurs kuponu")}
-      ${kpi(units(b.profit), `wynik (${signPct(b.roi)} na kupon)`)}</div>
+      ${kpi(units(b.profit), `wynik (${signPct(b.roi)} na kupon)`)}${b.roi_lo != null ? kpi(`${signPct(b.roi_lo)}…${signPct(b.roi_hi)}`, "przedział 95% wyniku na kupon") : ""}
+      ${b.max_dd != null ? kpi(`−${b.max_dd.toFixed(1)} j.`, `maks. spadek bilansu (seria ${b.lose_streak} przegranych)`) : ""}</div>
       <p class="note">Backtest: kupon z meczów jednego dnia, szanse z kursów sprzed meczu bez marży (prognoza łączona prawie się z nimi pokrywa). Nie uwzględnia ostrzeżeń ⚠️ ani pucharów.</p>`;
   if (past.length) h += `<div class="day">Historia</div><div class="grid">${past.map(c => couponCard(c, false)).join("")}</div>`;
   return h;
@@ -516,13 +527,62 @@ function valueLive() {
   const kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
   const j = x => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(2) + " j.";
   let h = `<div class="day">Typy value na żywo</div><div class="kpis">${kpi(V.n ? `${V.hits}/${V.n}` : "–", "trafione / rozliczone")}
-    ${V.n ? kpi(j(V.profit), "wynik po średnim kursie") + kpi(j(V.profit_max), "wynik po najlepszym kursie") : ""}${kpi(V.pending, "czeka na wynik")}</div>`;
+    ${V.n ? kpi(j(V.profit) + (V.n > 1 && V.stats ? ci(V.stats.roi_lo, V.stats.roi_hi) : ""), `wynik po średnim kursie${V.stats ? `, maks. spadek ${V.stats.max_dd.toFixed(1)} j.` : ""}`) + kpi(j(V.profit_max), "wynik po najlepszym kursie") : ""}${kpi(V.pending, "czeka na wynik")}</div>`;
   h += `<div class="card"><table><tr><th class="l">Mecz</th><th>Typ</th><th>Kurs</th><th>Wynik</th></tr>
     ${V.recent.map(r => `<tr><td class="l">${esc(T(r.home).name)} – ${esc(T(r.away).name)}<br><span class="mut">${new Date(r.date).toLocaleDateString("pl-PL")} · ${esc(leagueName(r.comp))}</span></td>
       <td>${["1", "X", "2"][r.pick]}<br><span class="mut">${pct(r.prob)}</span></td><td>${r.odds.toFixed(2)}</td>
       <td class="${r.res == null ? "" : r.res ? "hit" : "miss"}">${r.res == null ? "⏳" : `${r.score} ${r.res ? "✓" : "✗"}`}</td></tr>`).join("")}
   </table><p class="note">Typ zapisuje się w chwili, gdy pojawia się value, i potem się nie zmienia. Stawka 1 j. na typ.</p></div>`;
   return h;
+}
+
+// CLV: czy kurs z chwili typu był lepszy od kursu zamknięcia (liczone w Pythonie: sportdata/clv.py)
+function clvSection() {
+  const L = D.clv, B = D.backtest && D.backtest.clv;
+  if (!L && !B) return "";
+  const kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  const ppn = x => (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(2).replace(".", ","), ppv = x => ppn(x) + " pp";   // ruch rynku bywa ułamkiem pp
+  let h = `<div class="day">CLV: czy bijemy kurs zamknięcia</div>`;
+  if (B && B.lean.length) {
+    const g = B.lean.find(x => Math.abs(x.gap - (L ? L.gap : .05)) < 1e-9) || B.lean[0], all = B.all_sides;
+    h += `<div class="kpis">${kpi(ppv(g.move) + ci(g.move_lo, g.move_hi, ppv), `ruch rynku w stronę modelu (${g.n} typów, model ≥ ${Math.round(g.gap * 100)} pp ponad rynek)`)}
+      ${kpi(pct(g.beat) + pctCi(g.beat_lo, g.beat_hi), `kurs lepszy od zamknięcia (wszystkie wyniki: ${pct(all.beat)})`)}
+      ${kpi(sign1(g.clv) + ci(g.clv_lo, g.clv_hi), `średnie CLV (wszystkie wyniki: ${sign1(all.clv)})`)}</div>`;
+    h += `<div class="card"><table><tr><th class="l">Próg</th><th>Typy</th><th>Ruch rynku</th><th>Lepszy kurs</th><th>Wynik</th></tr>
+      ${B.lean.map(x => `<tr><td class="l">≥ ${Math.round(x.gap * 100)} pp</td><td>${x.n}</td><td>${ppv(x.move)}<br>${ci(x.move_lo, x.move_hi, ppn)}</td>
+        <td>${pct(x.beat)}</td><td class="${x.bets.profit >= 0 ? "hit" : "miss"}">${sign1(x.bets.roi)}<br>${ci(x.bets.roi_lo, x.bets.roi_hi)}<br><span class="mut">DD ${x.bets.max_dd.toFixed(1).replace(".", ",")} j.</span></td></tr>`).join("")}
+      <tr><td class="l mut">wszystkie wyniki</td><td>${all.n}</td><td class="mut">0 z def.</td><td>${pct(all.beat)}</td><td></td></tr>
+    </table><p class="note">Backtest na ${B.n_matches} meczach z kursem przed meczem i kursem zamknięcia. Próg = o ile pp sam model widzi wynik wyżej niż rynek przed meczem; taki wynik jest „zagrany” po średnim kursie rynku. Wynik = zysk na zakład z przedziałem 95%, DD = maks. spadek bilansu.
+      <b>Ruch rynku</b> = o ile punktów procentowych (bez marży) urosła szansa tego wyniku do zamknięcia: dodatni znaczy, że rynek poszedł za modelem, czyli model wiedział coś wcześniej.
+      ${g.move_lo != null && g.move_lo > 0 ? "Cały przedział powyżej zera: rynek <b>wyraźnie idzie za modelem</b>." : g.move_hi != null && g.move_hi < 0 ? "Rynek idzie wręcz w przeciwną stronę niż model." : "Przedział obejmuje zero: model <b>nie wyprzedza rynku</b>."}
+      CLV zawiera marżę bukmachera (~5–7% przy średnim kursie), dlatego trzeba je porównywać z wierszem „wszystkie wyniki”.
+      Kursy „przed meczem” to <b>średnia rynku</b> z football-data.co.uk (zbierana zwykle we wtorek i w piątek), a nie Pinnacle.</p></div>`;
+    const lg = Object.entries(B.leagues || {}).filter(([c]) => S.league === "ALL" || c === S.league).sort((a, b) => b[1].n - a[1].n);
+    if (lg.length) h += `<details class="card"><summary>Ruch rynku według lig (≥ ${Math.round(g.gap * 100)} pp)</summary><table>
+      <tr><th class="l">Liga</th><th>Typy</th><th>Ruch rynku</th><th>Lepszy kurs</th></tr>
+      ${lg.map(([c, x]) => `<tr><td class="l">${esc(leagueName(c))}</td><td>${x.n}</td><td>${x.move != null ? ppv(x.move) : "–"}<br>${ci(x.move_lo, x.move_hi, ppn)}</td><td>${pct(x.beat)}</td></tr>`).join("")}
+    </table></details>`;
+  }
+  if (L) {
+    const rows = [["lean", `typy modelu`], ["value", "typy value"], ["coupon", "typy z kuponów"]];
+    h += `<div class="card"><table><tr><th class="l">Na żywo</th><th>Rozliczone</th><th>CLV</th><th>Lepszy kurs</th><th>Czeka</th></tr>
+      ${rows.map(([k, label]) => { const x = L[k]; return `<tr><td class="l">${label}</td><td>${x.n}</td>
+        <td>${x.n ? sign1(x.clv) + (x.n > 1 ? "<br>" + ci(x.clv_lo, x.clv_hi) : "") : "–"}</td><td>${x.n ? pct(x.beat) : "–"}</td><td>${L.waiting[k]}</td></tr>`; }).join("")}
+    </table><p class="note">Kurs z chwili typu (zapisany przed meczem) kontra kurs zamknięcia. Typ modelu = wynik, który sam model widzi o ≥ ${Math.round(L.gap * 100)} pp wyżej niż rynek. Kursy zamknięcia przychodzą razem z wynikami z football-data.co.uk, zwykle 1–3 dni po meczu – do tego czasu typ „czeka”.</p></div>`;
+  }
+  return h;
+}
+const sign1 = x => x == null ? "–" : (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(1).replace(".", ",") + "%";
+
+// wersje modelu: każda prognoza ma zapisaną wersję, więc wyniki różnych wersji się nie mieszają
+function versionsSection() {
+  const V = D.versions || [];
+  let h = `<div class="day">Wersje modelu</div><div class="card"><p class="note" style="margin-top:0">Obecna wersja: <b>${esc(D.model.version || "?")}</b>. Każda prognoza zapisuje wersję modelu, a każda zmiana prognozy trafia do historii (nic nie jest nadpisywane).</p>`;
+  if (V.length) h += `<table><tr><th class="l">Wersja</th><th>Od</th><th>Ocenione</th><th>Trafn.</th><th>Log-loss</th></tr>
+    ${V.map(v => `<tr><td class="l">${v.version ? esc(v.version) : '<span class="mut">sprzed wersjonowania</span>'}${v.notes ? `<br><span class="mut">${esc(v.notes)}</span>` : ""}</td>
+      <td>${v.first ? new Date(v.first).toLocaleDateString("pl-PL", { day: "numeric", month: "numeric" }) : "–"}</td><td>${v.n}</td>
+      <td>${v.accuracy != null ? pct(v.accuracy) : "–"}</td><td>${v.log_loss != null ? v.log_loss.toFixed(3) : "–"}</td></tr>`).join("")}</table>`;
+  return h + `</div>`;
 }
 
 // wykres kalibracji: czy „60%” sprawdza się w ok. 60% przypadków (punkty blisko przekątnej = dobrze)

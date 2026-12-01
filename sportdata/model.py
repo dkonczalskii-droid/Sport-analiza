@@ -7,9 +7,31 @@ Oczekiwane gole:  λ_dom = μ_L · H_L · atak_dom · obrona_gość,   λ_gość
 - starsze mecze mają mniejszą wagę (połowiczny zanik co MODEL_HALF_LIFE_DAYS dni),
 - "wirtualne" przeciętne mecze ściągają drużyny z małą liczbą danych do średniej.
 Bez zewnętrznych bibliotek – działa w GitHub Actions w kilka sekund."""
+import hashlib
 import math
 from datetime import datetime, timedelta
+from pathlib import Path
+from . import stats as stats_mod
 from .config import MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, MODEL_LEAGUE_PRIOR
+
+# Wersja modelu zapisywana przy każdej prognozie (predictions.model_version, prediction_log).
+# Podbij MODEL_VERSION przy świadomej zmianie modelu i dopisz opis w MODEL_NOTES. Dodatkowo do wersji
+# doklejany jest skrót kodu modelu i jego parametrów – zmiana bez podbicia też da nową wersję, więc
+# prognozy z różnych wersji nigdy się nie pomieszają.
+MODEL_VERSION = "2026.12.1"
+MODEL_NOTES = {
+    "2026.12.1": "Poisson atak/obrona, μ i H osobno dla lig, prognoza łączona z kursami (waga z backtestu)",
+}
+
+
+def version():
+    """Np. „2026.12.1+3fa2c1d”: numer nadany ręcznie + skrót kodu (model.py, value.py) i parametrów modelu."""
+    h = hashlib.sha1()
+    here = Path(__file__).resolve().parent
+    for name in ("model.py", "value.py"):
+        h.update((here / name).read_bytes())
+    h.update(repr((MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, MODEL_LEAGUE_PRIOR)).encode())
+    return f"{MODEL_VERSION}+{h.hexdigest()[:7]}"
 
 
 def _dt(s):
@@ -206,14 +228,20 @@ def calibration(rows, step=0.1):
             for k, (n, sp, h) in sorted(bins.items()) if n >= 5]
 
 
-def backtest(matches, end_date, weeks=12, league_prior="default"):
+CLV_WEEKS = 26   # CLV liczymy na dłuższym oknie niż resztę backtestu – obejmuje wszystkie mecze z kursami w bazie
+
+
+def backtest(matches, end_date, weeks=12, league_prior="default", clv_weeks=CLV_WEEKS):
     """Uczciwy test kroczący: model uczony tylko na meczach sprzed danego tygodnia.
-    Mecze z kursami zamknięcia (klucz "odds") porównujemy też z rynkiem: to najtrudniejszy punkt odniesienia."""
+    Mecze z kursami zamknięcia (klucz "odds") porównujemy też z rynkiem: to najtrudniejszy punkt odniesienia.
+    Tygodnie starsze niż `weeks` (do `clv_weeks`) służą tylko do CLV – pozostałe wyniki się od nich nie zmieniają."""
     matches = sorted(matches, key=lambda m: m["date"])
     acc = lambda: [0.0, 0.0, 0]   # log-loss, Brier, trafienia
     stats = {"model": acc(), "baseline": acc(), "n": 0}
     market = {"model": acc(), "market": acc(), "n": 0}
     pairs = []   # (model, rynek sprzed meczu, kurs do gry, rynek zamknięcia, wynik) – do łączenia i value
+    clv_rows = []   # (data, liga, model, rynek pre bez marży, kursy pre do gry, kursy zamknięcia, wynik) – CLV
+    ll_pairs = []   # (log-loss modelu, log-loss zamknięcia) na tych samych meczach – przedział ufności różnicy
     ou_pairs = []   # to samo dla Over/Under 2,5: [p_over, p_under], wynik 0 = over, 1 = under
     trust = {k: {"n": 0, "model": 0.0, "market": 0.0} for k in ("zgodne", "rozbiezne", "malo_danych")}
     per_league = {}
@@ -224,14 +252,23 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
         ll, br = score_probs(pr, r)
         s[0] += ll; s[1] += br; s[2] += int(max(range(3), key=lambda i: pr[i]) == r)
 
-    for w in range(weeks, 0, -1):
+    for w in range(max(weeks, clv_weeks or 0), 0, -1):
         start = end_date - timedelta(days=7 * w)
         stop = start + timedelta(days=7)
         train = [m for m in matches if _dt(m["date"]) < start]
         test = [m for m in matches if start <= _dt(m["date"]) < stop]
+        if w > weeks:   # tylko CLV: mecze z kursami przed meczem i zamknięcia
+            test = [m for m in test if m.get("odds") and m.get("odds_pre")]
         if len(train) < 200 or not test:
             continue
         model = PoissonModel(**kw).fit(train, start, iterations=40)
+        if w > weeks:
+            for m in test:
+                p = model.predict(m["home"], m["away"], m.get("comp"))
+                clv_rows.append((m["date"], m.get("comp"), [p["p_home"], p["p_draw"], p["p_away"]],
+                                 market_probs(m["odds_pre"]), m.get("odds_avg") or m["odds_pre"], m["odds"],
+                                 outcome(m["hg"], m["ag"])))
+            continue
         freq = [0, 0, 0]
         for m in train[-1500:]:
             freq[outcome(m["hg"], m["ag"])] += 1
@@ -248,6 +285,7 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
             mp = market_probs(m.get("odds"))
             if mp:
                 add(market["model"], probs, r); add(market["market"], mp, r); market["n"] += 1
+                ll_pairs.append((score_probs(probs, r)[0], score_probs(mp, r)[0]))
                 lg.setdefault("market", acc()); lg.setdefault("model_m", acc()); lg["n_m"] = lg.get("n_m", 0) + 1
                 add(lg["market"], mp, r); add(lg["model_m"], probs, r)
             pre = market_probs(m.get("odds_pre"))
@@ -255,6 +293,9 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
                 calib["market"] += [(q, k == r) for k, q in enumerate(pre)]
                 pairs.append((probs, pre, m.get("odds_best") or m["odds_pre"], mp, r,
                               m.get("odds_avg") or m["odds_pre"]))
+                if m.get("odds"):
+                    clv_rows.append((m["date"], m.get("comp"), probs, pre, m.get("odds_avg") or m["odds_pre"],
+                                     m["odds"], r))
                 # kiedy nie ufać samemu modelowi: duża różnica względem rynku albo mało meczów drużyny
                 key = "rozbiezne" if max(abs(a - b) for a, b in zip(probs, pre)) >= TRUST_GAP else "zgodne"
                 few = min(model.n_matches.get(m["home"], 0), model.n_matches.get(m["away"], 0)) < FEW_MATCHES
@@ -271,7 +312,11 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
         n = n or 1
         return {"log_loss": s[0] / n, "brier": s[1] / n, "accuracy": s[2] / n}
 
-    out = {"n": stats["n"], "weeks": weeks,
+    from . import clv as clv_mod   # tutaj, bo clv importuje model
+    acc_ci = stats_mod.wilson(stats["model"][2], stats["n"])
+    out = {"n": stats["n"], "weeks": weeks, "accuracy_ci": acc_ci and [acc_ci["lo"], acc_ci["hi"]],
+           "market_diff": _diff(ll_pairs),
+           "clv": clv_mod.backtest_report(clv_rows) if clv_rows else None,
            "model": fmt(stats["model"], stats["n"]), "baseline": fmt(stats["baseline"], stats["n"]),
            "market": {"n": market["n"], "model": fmt(market["model"], market["n"]),
                       "market": fmt(market["market"], market["n"])} if market["n"] else None,
@@ -293,6 +338,12 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
     return out
 
 
+def _diff(ll_pairs):
+    """Log-loss modelu − log-loss kursów zamknięcia (średnio na mecz) z przedziałem 95%."""
+    d = stats_mod.paired_diff([a for a, _ in ll_pairs], [b for _, b in ll_pairs])
+    return d and {"n": d["n"], "diff": d["mean"], "lo": d["lo"], "hi": d["hi"]}
+
+
 def _blend_report(pairs, fmt, add, acc):
     """Waga łączenia modelu z rynkiem dobrana w backteście, jakość prognozy łączonej i value przy różnych progach.
     Value grane po najlepszym kursie (gdy jest), stawka 1 j."""
@@ -307,14 +358,14 @@ def _blend_report(pairs, fmt, add, acc):
     def value_grid(col):   # col 2 = najlepszy kurs (Max), 5 = średni kurs rynku
         grid = []
         for edge in VALUE_EDGES:
-            n, hits, profit = 0, 0, 0.0
+            hits, profits = 0, []
             for row in pairs:
                 p, m, r, odds = row[0], row[1], row[4], row[col]
                 v = value_bet(blend(p, m, w), odds, edge)
                 if v:
-                    n += 1; hits += v[0] == r
-                    profit += odds[v[0]] - 1 if v[0] == r else -1
-            grid.append({"edge": edge, "n": n, "hits": hits, "profit": profit, "roi": profit / n if n else None})
+                    hits += v[0] == r
+                    profits.append(odds[v[0]] - 1 if v[0] == r else -1)
+            grid.append({"edge": edge, "hits": hits, **stats_mod.bets(profits)})
         return grid
     return {"w": w, "n": len(pairs), "model": fmt(s["model"], len(pairs)), "market": fmt(s["market"], len(pairs)),
             "blend": fmt(s["blend"], len(pairs)), "n_closing": len(cl_rows),
@@ -338,15 +389,14 @@ def _ou_report(rows):
         out["closing"] = sum(ll(c, r) for _, c, r in cl) / len(cl)
     grid = []
     for edge in VALUE_EDGES:
-        k, profit = 0, 0.0
+        profits = []
         for p, m, odds, _, r in rows:
             b = blend(p, m, w)
             ev = [b[i] * odds[i] - 1 for i in range(2)]
             i = 0 if ev[0] >= ev[1] else 1
             if ev[i] >= edge:
-                k += 1
-                profit += odds[i] - 1 if i == r else -1
-        grid.append({"edge": edge, "n": k, "profit": profit, "roi": profit / k if k else None})
+                profits.append(odds[i] - 1 if i == r else -1)
+        grid.append({"edge": edge, **stats_mod.bets(profits)})
     out["value"] = grid
     # sam model bez łączenia – czy model w ogóle coś widzi w O/U
     k, profit = 0, 0.0

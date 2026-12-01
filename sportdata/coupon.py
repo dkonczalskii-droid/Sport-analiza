@@ -7,14 +7,15 @@ Zasady (stałe niżej, sprawdzone w backteście `backtest` na kursach sprzed mec
 - z każdego meczu jeden typ: najbardziej prawdopodobny, z kursem co najmniej MIN_ODDS
   (kurs 1,10 nic nie wnosi, a zwiększa liczbę meczów, które muszą wejść),
 - na kupon trafia LEGS typów o najwyższym prawdopodobieństwie, każdy z p ≥ MIN_PROB; mniej niż 2 → brak kuponu,
-- kurs = kurs sprzed meczu (Pinnacle/średnia rynku), czyli taki, jaki realnie da się dostać u jednego bukmachera.
+- kurs = kurs sprzed meczu (średnia rynku; Pinnacle tylko, gdy plik go ma), czyli taki, jaki realnie da się dostać u jednego bukmachera.
 Kupon zapisujemy raz dziennie i potem już go nie zmieniamy – wynik liczy się uczciwie, bez poprawiania po fakcie.
 
 Ważne: prognoza prawie pokrywa się z kursami (model niewiele dodaje do rynku), więc oczekiwany wynik kuponu jest
 zwykle lekko ujemny: marża bukmachera mnoży się przez liczbę meczów. Aplikacja pokazuje to wprost."""
 from datetime import datetime, timedelta, timezone
 from .config import iso
-from .model import market_probs, market_probs2, blend, TRUST_GAP, FEW_MATCHES
+from . import stats as stats_mod
+from .model import market_probs, market_probs2, blend, version, TRUST_GAP, FEW_MATCHES
 
 try:
     from zoneinfo import ZoneInfo
@@ -42,6 +43,7 @@ CREATE TABLE IF NOT EXISTS coupon_legs (
     pick INTEGER,                    -- 1X2: 0 = 1, 1 = X, 2 = 2; OU: 0 = Over 2,5, 1 = Under 2,5
     odds REAL, prob REAL,
     result TEXT,                     -- pending / won / lost / void
+    model_version TEXT,              -- wersja modelu, która wybrała typ
     PRIMARY KEY (day, match_id)
 );
 """
@@ -50,7 +52,9 @@ LABELS = {"1X2": ("1", "X", "2"), "OU": ("Over 2,5", "Under 2,5")}
 
 
 def ensure(con):
+    from .db import migrate
     con.executescript(SCHEMA)
+    migrate(con, (("coupon_legs", ("model_version",)),))
 
 
 def pl_day(dt):
@@ -124,7 +128,8 @@ def make_today(con, model, now, book, ou_w=0.0):
     for mid, (market, pick, p, o) in legs:
         odds *= o
         prob *= p
-        con.execute("INSERT OR REPLACE INTO coupon_legs VALUES (?,?,?,?,?,?, 'pending')", (day, mid, market, pick, o, p))
+        con.execute("""INSERT OR REPLACE INTO coupon_legs (day, match_id, market, pick, odds, prob, result, model_version)
+                       VALUES (?,?,?,?,?,?, 'pending', ?)""", (day, mid, market, pick, o, p, version()))
     con.execute("INSERT OR REPLACE INTO coupons (day, created_at, status, odds, prob) VALUES (?,?, 'pending', ?, ?)",
                 (day, stamp, odds, prob))
     con.commit()
@@ -189,18 +194,22 @@ def summary(con):
                                   "date": l["date"], "status": l["status"], "hg": l["hg"], "ag": l["ag"]}
                                  for l in ls]})
     st = {"n": 0, "won": 0, "expected": 0.0, "staked": 0, "profit": 0.0, "legs": 0, "legs_won": 0, "legs_expected": 0.0}
-    for c in con.execute("SELECT * FROM coupons WHERE status IN ('won','lost')"):
+    profits = []
+    for c in con.execute("SELECT * FROM coupons WHERE status IN ('won','lost') ORDER BY day"):
         ls = legs.get(c["day"], [])
         st["n"] += 1
         st["won"] += c["status"] == "won"
         st["expected"] += c["prob"] or 0
-        st["profit"] += payout(ls) - 1 if c["status"] == "won" else -1
+        profits.append(payout(ls) - 1 if c["status"] == "won" else -1)
+        st["profit"] += profits[-1]
     for ls in legs.values():
         for l in ls:
             if l["result"] in ("won", "lost"):
                 st["legs"] += 1
                 st["legs_won"] += l["result"] == "won"
                 st["legs_expected"] += l["prob"]
+    b = stats_mod.bets(profits)
+    st.update(roi_lo=b["roi_lo"], roi_hi=b["roi_hi"], max_dd=b["max_dd"])
     return {"coupons": coupons, "stats": st,
             "rules": {"legs": LEGS, "min_prob": MIN_PROB, "min_odds": MIN_ODDS}}
 
@@ -220,7 +229,8 @@ def backtest(matches, end_date, weeks=26):
         if pick:
             by_day.setdefault(pl_day(datetime.fromisoformat(m["date"].replace("Z", "+00:00"))), []).append((m, pick))
     st = {"weeks": weeks, "days": 0, "n": 0, "won": 0, "expected": 0.0, "profit": 0.0, "odds": 0.0}
-    for day, picks in by_day.items():
+    profits = []
+    for day, picks in sorted(by_day.items()):
         st["days"] += 1
         legs = sorted(picks, key=lambda x: -x[1][2])[:LEGS]
         if len(legs) < 2:
@@ -236,7 +246,10 @@ def backtest(matches, end_date, weeks=26):
         st["expected"] += prob
         st["odds"] += odds
         st["profit"] += odds - 1 if ok else -1
+        profits.append(odds - 1 if ok else -1)
     if st["n"]:
         st["avg_odds"] = st["odds"] / st["n"]
         st["roi"] = st["profit"] / st["n"]
+        b = stats_mod.bets(profits)
+        st.update(roi_lo=b["roi_lo"], roi_hi=b["roi_hi"], max_dd=b["max_dd"], lose_streak=b["lose_streak"])
     return st
