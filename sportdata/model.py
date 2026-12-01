@@ -142,7 +142,25 @@ def score_probs(probs, result):
     return ll, brier
 
 
-VALUE_EDGE = 0.05   # value = model daje co najmniej 5% oczekiwanego zysku przy danym kursie
+VALUE_EDGE = 0.10   # value = prognoza daje co najmniej 10% oczekiwanego zysku przy najlepszym kursie
+VALUE_EDGES = (0.02, 0.05, 0.10, 0.15, 0.20)   # progi sprawdzane w backteście
+BLEND_GRID = [i / 20 for i in range(21)]       # waga modelu: 0 = same kursy, 1 = sam model
+
+
+def blend(model_probs, market, w):
+    """Prognoza łączona: średnia geometryczna modelu (waga w) i rynku bez marży (waga 1 − w).
+    Bez kursów zostaje sam model."""
+    if not market:
+        return list(model_probs)
+    v = [max(a, 1e-9) ** w * max(b, 1e-9) ** (1 - w) for a, b in zip(model_probs, market)]
+    return [x / sum(v) for x in v]
+
+
+def fit_blend(rows):
+    """rows: [(prob. modelu, prob. rynku sprzed meczu, wynik)] -> waga modelu z najniższym log-loss."""
+    if not rows:
+        return 1.0
+    return min(BLEND_GRID, key=lambda w: sum(-math.log(max(blend(p, m, w)[r], 1e-12)) for p, m, r in rows))
 
 
 def value_bet(probs, odds, edge=VALUE_EDGE):
@@ -169,7 +187,7 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
     acc = lambda: [0.0, 0.0, 0]   # log-loss, Brier, trafienia
     stats = {"model": acc(), "baseline": acc(), "n": 0}
     market = {"model": acc(), "market": acc(), "n": 0}
-    bets = {"n": 0, "profit": 0.0, "odds_matches": 0}   # zakład 1 j. na value wg kursów przed meczem
+    pairs = []   # (model, rynek sprzed meczu, kurs do gry, rynek zamknięcia, wynik) – do łączenia i value
     per_league = {}
     kw = {} if league_prior == "default" else {"league_prior": league_prior}
 
@@ -202,12 +220,9 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
                 add(market["model"], probs, r); add(market["market"], mp, r); market["n"] += 1
                 lg.setdefault("market", acc()); lg.setdefault("model_m", acc()); lg["n_m"] = lg.get("n_m", 0) + 1
                 add(lg["market"], mp, r); add(lg["model_m"], probs, r)
-            if m.get("odds_pre"):
-                bets["odds_matches"] += 1
-                v = value_bet(probs, m["odds_pre"])
-                if v:
-                    bets["n"] += 1
-                    bets["profit"] += m["odds_pre"][v[0]] - 1 if v[0] == r else -1
+            pre = market_probs(m.get("odds_pre"))
+            if pre:
+                pairs.append((probs, pre, m.get("odds_best") or m["odds_pre"], mp, r))
 
     def fmt(s, n):
         n = n or 1
@@ -217,7 +232,7 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
            "model": fmt(stats["model"], stats["n"]), "baseline": fmt(stats["baseline"], stats["n"]),
            "market": {"n": market["n"], "model": fmt(market["model"], market["n"]),
                       "market": fmt(market["market"], market["n"])} if market["n"] else None,
-           "value": dict(bets, roi=bets["profit"] / bets["n"] if bets["n"] else None) if bets["odds_matches"] else None,
+           "blend": _blend_report(pairs, fmt, add, acc) if pairs else None,
            "leagues": {}}
     for c, lg in per_league.items():
         if c is None:
@@ -229,3 +244,30 @@ def backtest(matches, end_date, weeks=12, league_prior="default"):
             row["model_m"] = fmt(lg["model_m"], lg["n_m"])
         out["leagues"][c] = row
     return out
+
+
+def _blend_report(pairs, fmt, add, acc):
+    """Waga łączenia modelu z rynkiem dobrana w backteście, jakość prognozy łączonej i value przy różnych progach.
+    Value grane po najlepszym kursie (gdy jest), stawka 1 j."""
+    w = fit_blend([(p, m, r) for p, m, _, _, r in pairs])
+    s = {"model": acc(), "market": acc(), "blend": acc(), "closing": acc()}
+    n_cl = 0
+    for p, m, _, cl, r in pairs:
+        add(s["model"], p, r); add(s["market"], m, r); add(s["blend"], blend(p, m, w), r)
+    cl_rows = [(blend(p, m, w), cl, r) for p, m, _, cl, r in pairs if cl]
+    s2 = {"blend": acc(), "closing": acc()}
+    for b, cl, r in cl_rows:
+        add(s2["blend"], b, r); add(s2["closing"], cl, r)
+    grid = []
+    for edge in VALUE_EDGES:
+        n, profit = 0, 0.0
+        for p, m, odds, _, r in pairs:
+            v = value_bet(blend(p, m, w), odds, edge)
+            if v:
+                n += 1
+                profit += odds[v[0]] - 1 if v[0] == r else -1
+        grid.append({"edge": edge, "n": n, "profit": profit, "roi": profit / n if n else None})
+    return {"w": w, "n": len(pairs), "model": fmt(s["model"], len(pairs)), "market": fmt(s["market"], len(pairs)),
+            "blend": fmt(s["blend"], len(pairs)), "n_closing": len(cl_rows),
+            "blend_vs_closing": {"blend": fmt(s2["blend"], len(cl_rows)), "closing": fmt(s2["closing"], len(cl_rows))},
+            "value": grid}

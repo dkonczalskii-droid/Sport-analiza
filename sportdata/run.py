@@ -79,18 +79,23 @@ def fetch_all(con, now):
 
 
 def finished_matches(con):
-    """Rozegrane mecze dla modelu; "odds" = kursy zamknięcia, "odds_pre" = kursy przed meczem (gdy są)."""
+    """Rozegrane mecze dla modelu; "odds" = kursy zamknięcia, "odds_pre" = kursy przed meczem,
+    "odds_best" = najlepszy kurs przed meczem (gdy są)."""
     book = odds.by_match(con)
     out = []
     for r in con.execute("""SELECT * FROM matches WHERE status='FINISHED'
                             AND home_goals IS NOT NULL ORDER BY utc_date"""):
         o = book.get(r["id"], {})
         out.append(dict(id=r["id"], home=r["home_id"], away=r["away_id"], hg=r["home_goals"], ag=r["away_goals"],
-                        date=r["utc_date"], comp=r["competition"], odds=o.get("closing"), odds_pre=o.get("pre")))
+                        date=r["utc_date"], comp=r["competition"], odds=o.get("closing"), odds_pre=o.get("pre"),
+                        odds_best=o.get("best")))
     return out
 
 
-def predict_upcoming(con, model, now):
+def predict_upcoming(con, model, now, blend_w=1.0):
+    """Prognozy na najbliższe dni. Gdy mecz ma kursy przed meczem, prognoza = model połączony z rynkiem
+    (waga modelu `blend_w` dobrana w backteście); bez kursów – sam model."""
+    book = odds.by_match(con)
     horizon = iso(now + timedelta(days=UPCOMING_DAYS))
     rows = con.execute("""SELECT id, competition, home_id, away_id FROM matches
                           WHERE status IN ('SCHEDULED','TIMED') AND utc_date > ? AND utc_date < ?""",
@@ -98,10 +103,15 @@ def predict_upcoming(con, model, now):
     stamp = now.isoformat(timespec="seconds")
     for r in rows:
         p = model.predict(r["home_id"], r["away_id"], r["competition"])
+        raw = [p["p_home"], p["p_draw"], p["p_away"]]
+        market = mdl.market_probs((book.get(r["id"]) or {}).get("pre"))
+        final = mdl.blend(raw, market, blend_w)
         # nadpisujemy tylko przed meczem → w bazie zostaje ostatnia prognoza sprzed startu
-        con.execute("INSERT OR REPLACE INTO predictions VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (r["id"], p["p_home"], p["p_draw"], p["p_away"], p["exp_home"], p["exp_away"],
-                     p["p_over25"], p["p_btts"], p["top_score"], stamp))
+        con.execute("""INSERT OR REPLACE INTO predictions (match_id, p_home, p_draw, p_away, exp_home, exp_away,
+                           p_over25, p_btts, top_score, created_at, m_home, m_draw, m_away, blend_w)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (r["id"], *final, p["exp_home"], p["exp_away"], p["p_over25"], p["p_btts"], p["top_score"],
+                     stamp, *raw, blend_w if market else 1.0))
     con.commit()
     return len(rows)
 
@@ -120,8 +130,11 @@ def main():
     print(f"  μ={model.mu:.3f}  przewaga gospodarza={model.home_adv:.3f} (wspólne)")
     for c, lg in sorted(model.league.items()):
         print(f"  {c}: μ={lg['mu']:.3f}  H={lg['home_adv']:.3f}  ({lg['n']} meczów)")
-    step("prognozy", predict_upcoming, con, model, now)
     bt = step("backtest", mdl.backtest, played, now, args.backtest_weeks)
+    blend_w = (bt or {}).get("blend", {}) or {}
+    blend_w = blend_w.get("w", 1.0)
+    print(f"  waga modelu w prognozie łączonej z kursami: {blend_w:.2f} (0 = same kursy, 1 = sam model)")
+    step("prognozy", predict_upcoming, con, model, now, blend_w)
     step("dashboard", dashboard.build, con, model, bt, now)
     if fetched == 0:
         sys.exit("Nie udało się pobrać żadnej ligi – sprawdź FOOTBALL_DATA_TOKEN i log powyżej.")
