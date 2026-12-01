@@ -1,5 +1,5 @@
 {
-  "_instrukcja": "Lista lig na dashboardzie. Aby dodać ligę, skopiuj jeden wpis z listy 'mozliwe_ligi' na koniec listy 'ligi' (pamiętaj o przecinku między wpisami). Aby usunąć, skasuj wpis. Zmiana zadziała przy najbliższej aktualizacji albo po Actions → Run workflow.",
+  "_instrukcja": "Lista lig na dashboardzie. Aby dodać ligę, skopiuj jeden wpis z listy 'mozliwe_ligi' na koniec listy 'ligi' (pamiętaj o przecinku między wpisami). Aby usunąć, skasuj wpis. Zmiana zadziała przy najbliższej aktualizacji albo po Actions → Run workflow. Pole 'terminarz' (opcjonalne) dokłada pełny terminarz sezonu z innego darmowego źródła; bez niego liga z football-data.co.uk ma tylko najbliższą kolejkę, publikowaną we wtorki i piątki.",
   "ligi": [
     {"code": "PL",  "name": "Premier League", "country": "gb", "source": "football-data.org", "apifootball": 39},
     {"code": "PD",  "name": "LaLiga",         "country": "es", "source": "football-data.org", "apifootball": 140},
@@ -11,8 +11,8 @@
     {"code": "ELC", "name": "Championship",   "country": "gb", "source": "football-data.org", "apifootball": 40},
     {"code": "CL",  "name": "Liga Mistrzów",  "country": null, "source": "football-data.org", "apifootball": 2},
     {"code": "POL", "name": "Ekstraklasa",    "country": "pl", "source": "football-data.co.uk", "apifootball": 106},
-    {"code": "D2",  "name": "2. Bundesliga",  "country": "de", "source": "football-data.co.uk", "apifootball": 79},
-    {"code": "T1",  "name": "Süper Lig",      "country": "tr", "source": "football-data.co.uk", "apifootball": 203}
+    {"code": "D2",  "name": "2. Bundesliga",  "country": "de", "source": "football-data.co.uk", "apifootball": 79, "terminarz": {"openligadb": "bl2"}},
+    {"code": "T1",  "name": "Süper Lig",      "country": "tr", "source": "football-data.co.uk", "apifootball": 203, "terminarz": {"fixturedownload": "super-lig"}}
   ],
   "mozliwe_ligi": [
     {"code": "BSA", "name": "Brasileirão",            "country": "br", "source": "football-data.org"},
@@ -21,7 +21,7 @@
     {"code": "F2",  "name": "Ligue 2",                "country": "fr", "source": "football-data.co.uk"},
     {"code": "E2",  "name": "League One",             "country": "gb", "source": "football-data.co.uk"},
     {"code": "E3",  "name": "League Two",             "country": "gb", "source": "football-data.co.uk"},
-    {"code": "SC0", "name": "Scottish Premiership",   "country": "gb", "source": "football-data.co.uk"},
+    {"code": "SC0", "name": "Scottish Premiership",   "country": "gb", "source": "football-data.co.uk", "terminarz": {"fixturedownload": "scottish-premiership"}},
     {"code": "B1",  "name": "Jupiler Pro League",     "country": "be", "source": "football-data.co.uk"},
     {"code": "G1",  "name": "Super League (Grecja)",  "country": "gr", "source": "football-data.co.uk"},
     {"code": "AUT", "name": "Bundesliga (Austria)",   "country": "at", "source": "football-data.co.uk"},

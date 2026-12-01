@@ -26,10 +26,14 @@ def load_leagues(path=LEAGUES_FILE):
             raise SystemExit(f"Błąd w {path.name}: każda liga musi mieć \"code\" i \"name\" ({lg}).")
         if src not in SOURCES:
             raise SystemExit(f"Błąd w {path.name}: liga {code} ma nieznane źródło \"{src}\". Dozwolone: {', '.join(SOURCES)}.")
+        if lg.get("terminarz") is not None and (not isinstance(lg["terminarz"], dict) or len(lg["terminarz"]) != 1
+                                                or next(iter(lg["terminarz"])) not in ("openligadb", "fixturedownload")):
+            raise SystemExit(f"Błąd w {path.name}: liga {code} ma złe pole \"terminarz\" ({lg['terminarz']}). "
+                             'Przykład: {"openligadb": "bl2"} albo {"fixturedownload": "super-lig"}.')
         if code in out:
             raise SystemExit(f"Błąd w {path.name}: liga {code} jest na liście dwa razy.")
         out[code] = {"name": lg["name"], "country": lg.get("country"), "source": src,
-                     "apifootball": lg.get("apifootball")}
+                     "apifootball": lg.get("apifootball"), "terminarz": lg.get("terminarz")}
     return out
 
 

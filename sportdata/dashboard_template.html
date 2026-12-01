@@ -93,6 +93,7 @@ td.l { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space:
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .kpi .v { font-size: 22px; font-weight: 700; }
 .kpi .k { font-size: 12px; color: var(--muted); }
+.note { color: var(--muted); font-size: 13px; padding: 8px 12px; margin: 8px 0; border-left: 3px solid var(--draw); }
 .empty { text-align: center; color: var(--muted); padding: 40px 0; }
 nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--card);
   border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
@@ -148,8 +149,14 @@ function injList(list, id) {
   return `<div><b>${esc(T(id).name)}:</b> ${list.map(i => `${esc(i.player)} <span class="tag">${esc(i.reason || i.type)}</span>`).join(", ")}</div>`;
 }
 
+function notes() {
+  const n = Object.keys(D.leagues).filter(c => (S.league === "ALL" || S.league === c) && D.leagues[c].note
+    && !D.upcoming.some(m => m.comp === c));
+  return n.map(c => `<div class="note">${esc(D.leagues[c].note)}</div>`).join("");
+}
+
 function upcoming() {
-  return byDay(filt(D.upcoming), m => {
+  return notes() + byDay(filt(D.upcoming), m => {
     const p = m.pred, w = m.wx;
     const live = m.status === "IN_PLAY" || m.status === "PAUSED";
     const inj = (m.inj_home?.length || 0) + (m.inj_away?.length || 0);

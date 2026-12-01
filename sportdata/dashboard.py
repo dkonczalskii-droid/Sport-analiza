@@ -98,8 +98,12 @@ def build(con, model, backtest, now):
                AND home_goals IS NOT NULL""", (code, season))]
         ids = {i for r in con.execute("SELECT home_id, away_id FROM matches WHERE competition=? AND season=?",
                                       (code, season)) for i in r}
+        note = None
+        if lg["source"] == "football-data.co.uk" and not lg.get("terminarz"):
+            note = (f"{lg['name']}: terminarz obejmuje tylko najbliższą kolejkę. Pojawia się we wtorki (mecze w tygodniu) "
+                    "i w piątki (weekend), a wyniki 1–3 dni po meczu.")
         leagues[code] = {
-            "name": lg["name"], "season": season,
+            "name": lg["name"], "season": season, "note": note,
             "table": [] if code == "CL" else _standings(ms, teams),
             "ratings": sorted(({"team": t, **ratings[t]} for t in ids if t in ratings),
                               key=lambda r: r["xg_against"] - r["xg_for"]),

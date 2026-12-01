@@ -21,6 +21,10 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 - football-data.co.uk (`sources/football_data_csv.py`): darmowe CSV, drugie źródło dla lig spoza darmowego planu
   (POL, D2, T1 …). Wyniki 2× w tygodniu, terminarz tylko najbliższa kolejka, brak pucharów, tylko użytek prywatny.
   Id drużyn i meczów to skrót z nazw (≥ 10^15, < 2^53), bo pliki nie mają id. Godziny w plikach: czas UK.
+- Pełny terminarz dla lig z CSV (`sources/schedules.py`, pole `terminarz` w leagues.json): OpenLigaDB (bl2, ODbL)
+  i Fixture Download (super-lig, scottish-premiership …). Nazwy klubów dopasowywane do nazw z CSV (`match_names`,
+  ręczne wyjątki w `ALIASES`), id meczu jak w CSV. Ekstraklasa nie ma darmowego, legalnego źródła pełnego terminarza
+  (open-matchday bierze ją ze Soccerway – odrzucone). ESPN site API zwracało 400.
 - **Lista lig: `data/leagues.json`** (lista `ligi`, pole `source`; `mozliwe_ligi` = gotowe wpisy do skopiowania).
   Właściciel edytuje ją sam na github.com, więc `config.load_leagues` zgłasza błędy po polsku.
 - Open-Meteo: pogoda w godzinie meczu (bez klucza).
