@@ -139,18 +139,17 @@ function bar(p) {
   return `<div class="bar">${seg(p.p_home,"home")}${seg(p.p_draw,"draw")}${seg(p.p_away,"away")}</div>`;
 }
 
-// value: model daje ≥ próg oczekiwanego zysku przy kursie (p · kurs − 1)
-function valueBet(p, o) {
-  if (!p || !o) return null;
-  const ev = [p.p_home * o[0] - 1, p.p_draw * o[1] - 1, p.p_away * o[2] - 1];
-  const i = ev.indexOf(Math.max(...ev));
-  return ev[i] >= D.model.value_edge ? { i, ev: ev[i] } : null;
-}
+// value liczone w Pythonie: prognoza (model połączony z kursami) × najlepszy kurs − 1 ≥ próg
 function oddsRow(m) {
   if (!m.odds) return "";
-  const v = valueBet(m.pred, m.odds), lab = ["1", "X", "2"];
+  const v = m.value, lab = ["1", "X", "2"];
   const inv = m.odds.map(x => 1 / x), s = inv.reduce((a, b) => a + b, 0);
-  return `<div class="odds">${m.odds.map((o, i) => `<span class="${v && v.i === i ? "val" : ""}" title="rynek ${pct(inv[i] / s)}">${lab[i]} <b>${o.toFixed(2)}</b>${v && v.i === i ? ` · value +${Math.round(v.ev * 100)}%` : ""}</span>`).join("")}</div>`;
+  const cells = m.odds.map((o, i) => `<span class="${v && v.i === i ? "val" : ""}" title="rynek ${pct(inv[i] / s)}">${lab[i]} <b>${o.toFixed(2)}</b></span>`).join("");
+  const val = v ? `<div class="stats"><span class="hit">value ${lab[v.i]}: <b>+${Math.round(v.ev * 100)}%</b> przy kursie <b>${v.odds.toFixed(2)}</b>${v.best ? " (najlepszy u bukmacherów)" : ""}</span></div>` : "";
+  return `<div class="odds">${cells}</div>${val}`;
+}
+function modelNote(p) {
+  return p && p.model ? `<span>sam model <b>${p.model.map(pct).join(" / ")}</b></span>` : "";
 }
 
 function byDay(list, render) {
@@ -186,7 +185,7 @@ function upcoming() {
         <span>xG <b>${p.exp_home.toFixed(2)} – ${p.exp_away.toFixed(2)}</b></span>
         <span>Wynik <b>${esc(p.top_score)}</b></span>
         <span>Over 2.5 <b>${pct(p.p_over25)}</b></span>
-        <span>BTTS <b>${pct(p.p_btts)}</b></span></div>` : ""}
+        <span>BTTS <b>${pct(p.p_btts)}</b></span>${modelNote(p)}</div>` : ""}
       ${oddsRow(m)}
       ${w ? `<div class="stats"><span>${WX(w.weather_code)} <b>${Math.round(w.temp_c)}°C</b></span>
         <span>💧 <b>${w.precip_mm.toFixed(1)} mm</b></span><span>💨 <b>${Math.round(w.wind_kmh)} km/h</b></span></div>` : ""}
@@ -204,8 +203,8 @@ function results() {
       const res = m.hg > m.ag ? 0 : m.hg === m.ag ? 1 : 2;
       verdict = `<div class="stats"><span class="${pick === res ? "hit" : "miss"}">${pick === res ? "✓ trafiony typ" : "✗ nietrafiony"}</span>
         <span>szansa wyniku wg modelu <b>${pct(pr[res])}</b></span><span>xG <b>${p.exp_home.toFixed(1)}–${p.exp_away.toFixed(1)}</b></span></div>`;
-      const v = valueBet(p, m.odds);
-      if (v) verdict += `<div class="stats"><span class="${v.i === res ? "hit" : "miss"}">value ${["1", "X", "2"][v.i]} @ ${m.odds[v.i].toFixed(2)}: ${v.i === res ? `wygrany (+${(m.odds[v.i] - 1).toFixed(2)} j.)` : "przegrany (−1 j.)"}</span></div>`;
+      const v = m.value;
+      if (v) verdict += `<div class="stats"><span class="${v.i === res ? "hit" : "miss"}">value ${["1", "X", "2"][v.i]} @ ${v.odds.toFixed(2)}: ${v.i === res ? `wygrany (+${(v.odds - 1).toFixed(2)} j.)` : "przegrany (−1 j.)"}</span></div>`;
     }
     const wx = m.wx ? ` · ${WX(m.wx.weather_code)} ${Math.round(m.wx.temp_c)}°` : "";
     return `<div class="card"><div class="row"><div class="teams">${tm(m.home)}${tm(m.away)}</div>
@@ -254,8 +253,8 @@ function model() {
       ${kpi(f3(l.log_loss), "log-loss (niżej = lepiej)")}${kpi(f3(l.brier), "Brier (niżej = lepiej)")}</div>`
     : `<div class="card note">Pojawi się, gdy rozegrane zostaną pierwsze mecze z zapisanymi prognozami.</div>`;
   if (l.market_n) {
-    h += `<div class="kpis">${kpi(`${f3(l.model_ll_m)} / ${f3(l.market_ll)}`, `log-loss model / bukmacher (${l.market_n} meczów z kursami)`)}
-      ${l.bets ? kpi(sign(l.profit / l.bets), `zysk na zakład przy value (${l.bets} zakładów)`) : ""}</div>`;
+    h += `<div class="kpis">${kpi(`${f3(l.model_ll_m)} / ${f3(l.market_ll)}`, `log-loss prognoza / bukmacher (${l.market_n} meczów z kursami)`)}
+      ${l.bets ? kpi(sign(l.profit / l.bets), `wynik na zakład value (${l.bets} zakładów)`) : ""}</div>`;
   }
   if (b && b.n) {
     h += `<div class="day">Backtest: ostatnie ${b.weeks} tygodni (${b.n} meczów)</div><div class="card"><table>
@@ -265,13 +264,24 @@ function model() {
     </table><p class="note">* zawsze te same częstości 1/X/2 z historii. Model jest coś wart tylko wtedy, gdy wyraźnie go bije.</p></div>`;
     if (b.market) {
       const M = b.market;
-      h += `<div class="day">Model kontra bukmacher (backtest, ${M.n} meczów z kursami zamknięcia)</div><div class="card"><table>
+      h += `<div class="day">Sam model kontra bukmacher (${M.n} meczów z kursami zamknięcia)</div><div class="card"><table>
         <tr><th class="l"></th><th>Trafność</th><th>Log-loss</th><th>Brier</th></tr>
         <tr><td class="l"><b>Model</b></td><td>${pct(M.model.accuracy)}</td><td>${f3(M.model.log_loss)}</td><td>${f3(M.model.brier)}</td></tr>
         <tr><td class="l">Bukmacher</td><td>${pct(M.market.accuracy)}</td><td>${f3(M.market.log_loss)}</td><td>${f3(M.market.brier)}</td></tr>
-      </table>`;
-      if (b.value && b.value.n) h += `<p class="note">Value (model ≥ ${Math.round(D.model.value_edge * 100)}% oczekiwanego zysku przy kursie sprzed meczu): ${b.value.n} zakładów po 1 j., wynik <b>${b.value.profit >= 0 ? "+" : ""}${b.value.profit.toFixed(1)} j.</b> (${sign(b.value.roi)} na zakład).</p>`;
-      h += `<p class="note">Kursy zamknięcia to najtrudniejszy punkt odniesienia: rynek zna już składy i wszystkie informacje. Gdy model ma wyższy log-loss niż bukmacher, value z modelu traktuj ostrożnie.</p></div>`;
+      </table><p class="note">Kursy zamknięcia to najtrudniejszy punkt odniesienia: rynek zna już składy i wszystkie informacje.</p></div>`;
+    }
+    if (b.blend) {
+      const B = b.blend, C = B.blend_vs_closing;
+      h += `<div class="day">Prognoza łączona z kursami (${B.n} meczów)</div><div class="card"><table>
+        <tr><th class="l">Log-loss</th><th>Model</th><th>Kursy przed meczem</th><th>Łączona</th></tr>
+        <tr><td class="l">przed meczem</td><td>${f3(B.model.log_loss)}</td><td>${f3(B.market.log_loss)}</td><td><b>${f3(B.blend.log_loss)}</b></td></tr>
+        ${B.n_closing ? `<tr><td class="l">vs zamknięcie</td><td></td><td>${f3(C.closing.log_loss)}</td><td>${f3(C.blend.log_loss)}</td></tr>` : ""}
+      </table><p class="note">Waga modelu: <b>${Math.round(B.w * 100)}%</b>, kursów: <b>${Math.round((1 - B.w) * 100)}%</b> (dobierana w każdej aktualizacji tak, żeby log-loss był najniższy). Pasek szans przy meczu pokazuje prognozę łączoną, gdy mecz ma kursy.</p></div>`;
+      h += `<div class="day">Value w backteście (stawka 1 j., najlepszy kurs)</div><div class="card"><table>
+        <tr><th class="l">Próg</th><th>Zakłady</th><th>Wynik</th><th>Na zakład</th></tr>
+        ${B.value.map(v => `<tr><td class="l">${v.edge === D.model.value_edge ? "<b>" : ""}≥ ${Math.round(v.edge * 100)}%${v.edge === D.model.value_edge ? " (w aplikacji)</b>" : ""}</td><td>${v.n}</td>
+          <td class="${v.profit >= 0 ? "hit" : "miss"}">${v.profit >= 0 ? "+" : "−"}${Math.abs(v.profit).toFixed(1)} j.</td><td>${v.roi == null ? "–" : sign(v.roi)}</td></tr>`).join("")}
+      </table><p class="note">Ujemny wynik przy każdym progu znaczy, że prognoza nie znajduje błędów rynku. Wtedy „value” w aplikacji to ciekawostka, a nie typ.</p></div>`;
     }
     const codes = Object.keys(b.leagues || {}).filter(c => S.league === "ALL" || c === S.league);
     if (codes.length) {

@@ -60,9 +60,15 @@ def build(con, model, backtest, now):
             p = preds[m["id"]]
             d["pred"] = {k: p[k] for k in ("p_home", "p_draw", "p_away", "exp_home", "exp_away",
                                            "p_over25", "p_btts", "top_score")}
+            if p.get("m_home") is not None and p.get("blend_w", 1) < 1:
+                d["pred"]["model"] = [p["m_home"], p["m_draw"], p["m_away"]]   # sam model, przed łączeniem
         o = book.get(m["id"])
         if o and (o["pre"] or o["closing"]):
             d["odds"] = [round(x, 2) for x in (o["pre"] or o["closing"])]
+            play = o["best"] or o["pre"]
+            v = value_bet([d["pred"][k] for k in ("p_home", "p_draw", "p_away")], play) if "pred" in d else None
+            if v:
+                d["value"] = {"i": v[0], "ev": v[1], "odds": round(play[v[0]], 2), "best": bool(o["best"])}
         if m["id"] in wx:
             w = wx[m["id"]]
             d["wx"] = {k: w[k] for k in ("temp_c", "precip_mm", "wind_kmh", "weather_code", "kind")}
@@ -88,14 +94,15 @@ def build(con, model, backtest, now):
         ll, br = score_probs(probs, r)
         live["n"] += 1; live["log_loss"] += ll; live["brier"] += br
         live["hits"] += int(max(range(3), key=lambda i: probs[i]) == r)
-        pre = (book.get(m["match_id"]) or {}).get("pre")
-        mp = market_probs(pre)
+        o = book.get(m["match_id"]) or {}
+        mp = market_probs(o.get("pre"))
         if mp:   # porównanie z rynkiem na kursach sprzed meczu (te same, które widać w aplikacji)
             live["market_n"] += 1; live["model_ll_m"] += ll; live["market_ll"] += score_probs(mp, r)[0]
-            v = value_bet(probs, pre)
+            play = o.get("best") or o["pre"]
+            v = value_bet(probs, play)
             if v:
                 live["bets"] += 1
-                live["profit"] += pre[v[0]] - 1 if v[0] == r else -1
+                live["profit"] += play[v[0]] - 1 if v[0] == r else -1
     if live["n"]:
         for k in ("log_loss", "brier"):
             live[k] /= live["n"]
@@ -128,7 +135,8 @@ def build(con, model, backtest, now):
 
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
                "upcoming": upcoming, "results": results, "backtest": backtest, "live": live,
-               "model": {"mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE}}
+               "model": {"mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE,
+                         "blend_w": (backtest or {}).get("blend", {}) and backtest["blend"]["w"]}}
     DOCS_DIR.mkdir(exist_ok=True)
     template = (DOCS_DIR.parent / "sportdata" / "dashboard_template.html").read_text(encoding="utf-8")
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")

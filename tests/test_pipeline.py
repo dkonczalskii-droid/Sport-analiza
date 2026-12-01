@@ -196,13 +196,13 @@ def test_odds():
     rows = q("SELECT * FROM matches WHERE competition='PL' AND status='FINISHED' ORDER BY utc_date")
     season = rows[-1]["season"]
     csv_name = lambda t: f"Klub {t * 7 % 1000}"
-    lines = ["Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,PSH,PSD,PSA,PSCH,PSCD,PSCA"]
+    lines = ["Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,PSH,PSD,PSA,MaxH,MaxD,MaxA,PSCH,PSCD,PSCA"]
     for r in rows:
         if r["season"] != season:
             continue
         d = datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00")).astimezone(fdc.UK)
         lines.append(f"E0,{d:%d/%m/%Y},{d:%H:%M},{csv_name(r['home_id'])},{csv_name(r['away_id'])},"
-                     f"{r['home_goals']},{r['away_goals']},2.10,3.40,3.60,2.00,3.50,3.80")
+                     f"{r['home_goals']},{r['away_goals']},2.10,3.40,3.60,2.30,3.60,3.90,2.00,3.50,3.80")
     up = q("SELECT * FROM matches WHERE competition='PL' AND status='TIMED' ORDER BY utc_date")[0]
     d = datetime.fromisoformat(up["utc_date"].replace("Z", "+00:00")).astimezone(fdc.UK)
     fixtures = ("Div,Date,Time,HomeTeam,AwayTeam,PSH,PSD,PSA\n"
@@ -223,10 +223,29 @@ def test_odds():
     book = odds.by_match(con)
     assert book[up["id"]]["pre"] == [1.5, 4.2, 6.5] and book[up["id"]]["closing"] is None
     done = [r for r in rows if r["season"] == season][0]
-    assert book[done["id"]] == {"pre": [2.1, 3.4, 3.6], "closing": [2.0, 3.5, 3.8], "src": "PS"}
+    assert book[done["id"]] == {"pre": [2.1, 3.4, 3.6], "closing": [2.0, 3.5, 3.8], "best": [2.3, 3.6, 3.9], "src": "PS"}
     # kolumny „zamknięcia” w terminarzu nowych lig to bieżące kursy
     assert odds.from_row({"PSCH": "2", "PSCD": "3", "PSCA": "4"}, False)[:2] == ([2.0, 3.0, 4.0], "PS")
-    assert odds.from_row({"B365H": "2", "B365D": "", "B365A": "4"}, True) == (None, None, None, None)
+    assert odds.from_row({"B365H": "2", "B365D": "", "B365A": "4"}, True) == (None, None, None, None, None)
+    # stara baza z gałęzi "data" (bez nowych kolumn) dostaje je przy połączeniu
+    old = Path(tempfile.mkdtemp()) / "old.db"
+    import sqlite3
+    c0 = sqlite3.connect(old)
+    c0.execute("CREATE TABLE odds (competition TEXT, home_id INTEGER, away_id INTEGER, day TEXT, pre_h REAL, pre_d REAL,"
+               " pre_a REAL, pre_src TEXT, cl_h REAL, cl_d REAL, cl_a REAL, cl_src TEXT, updated_at TEXT,"
+               " PRIMARY KEY (competition, home_id, away_id, day))")
+    c0.execute("CREATE TABLE predictions (match_id INTEGER PRIMARY KEY, p_home REAL, p_draw REAL, p_away REAL,"
+               " exp_home REAL, exp_away REAL, p_over25 REAL, p_btts REAL, top_score TEXT, created_at TEXT)")
+    c0.commit(); c0.close()
+    c1 = db.connect(old)
+    assert {"best_h", "best_a"} <= {r[1] for r in c1.execute("PRAGMA table_info(odds)")}
+    assert "blend_w" in {r[1] for r in c1.execute("PRAGMA table_info(predictions)")}
+    # łączenie z rynkiem: w=1 sam model, w=0 sam rynek; waga dobrana tak, by log-loss był najniższy
+    assert m_.blend([0.5, 0.3, 0.2], [0.4, 0.3, 0.3], 1.0) == [0.5, 0.3, 0.2]
+    assert all(abs(a - b) < 1e-9 for a, b in zip(m_.blend([0.5, 0.3, 0.2], [0.4, 0.3, 0.3], 0.0), [0.4, 0.3, 0.3]))
+    assert m_.blend([0.5, 0.3, 0.2], None, 0.3) == [0.5, 0.3, 0.2]
+    sharp = [([0.6, 0.2, 0.2], [0.2, 0.2, 0.6], 2)] * 20 + [([0.6, 0.2, 0.2], [0.2, 0.2, 0.6], 0)] * 5
+    assert m_.fit_blend(sharp) < 0.5 and m_.fit_blend([(a, b, 0) for a, b, _ in sharp]) == 1.0
     # value i marża
     assert m_.value_bet([0.5, 0.3, 0.2], [2.4, 3.2, 4.0]) == (0, 0.19999999999999996)
     assert m_.value_bet([0.4, 0.3, 0.3], [2.4, 3.2, 3.0]) is None
@@ -236,17 +255,21 @@ def test_odds():
     played = run.finished_matches(con)
     assert any(p["odds"] for p in played) and all(p["comp"] for p in played)
     bt = m_.backtest(played, now, weeks=8)
-    assert bt["market"]["n"] > 0 and bt["value"]["odds_matches"] > 0 and set(bt["leagues"]) == {"PL", "BL1"}
+    assert bt["market"]["n"] > 0 and bt["blend"]["n"] > 0 and set(bt["leagues"]) == {"PL", "BL1"}
+    assert 0 <= bt["blend"]["w"] <= 1 and [v["edge"] for v in bt["blend"]["value"]] == list(m_.VALUE_EDGES)
     assert m_.backtest(played, now, weeks=8, league_prior=None)["n"] == bt["n"]
     mod = m_.PoissonModel().fit(played, now)
     assert set(mod.league) == {"PL", "BL1"} and mod.params("XYZ") == (mod.mu, mod.home_adv)
     assert mod.predict(100, 101, "PL") != mod.predict(100, 101, "BL1")
-    run.predict_upcoming(con, mod, now)
+    run.predict_upcoming(con, mod, now, 0.3)
+    pr = q("SELECT * FROM predictions WHERE match_id=?", up["id"])[0]
+    assert pr["blend_w"] == 0.3 and pr["m_home"] != pr["p_home"]   # mecz z kursami: prognoza łączona
+    assert q("SELECT COUNT(*) FROM predictions WHERE blend_w=1")[0][0] > 0     # bez kursów: sam model
     from sportdata import dashboard
     dashboard.build(con, mod, bt, now)
     html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     assert '"odds":[1.5,4.2,6.5]' in html and '"value_edge"' in html
-    print("kursy:", out, "| value w backteście:", bt["value"])
+    print("kursy:", out, "| łączenie:", {k: bt["blend"][k] for k in ("w", "n")}, bt["blend"]["value"][1])
 
 
 if __name__ == "__main__":

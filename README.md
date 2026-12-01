@@ -50,7 +50,7 @@ Jeśli przebieg się nie uda, GitHub wyśle Ci maila.
 - Nowsze mecze ważą więcej: waga spada o połowę co 240 dni.
 - Prognoza jest zapisywana **przed** meczem. Dzięki temu zakładka „Model” pokazuje uczciwą skuteczność, a nie dopasowanie do znanych już wyników.
 - **Punkt odniesienia** w backteście to stałe częstości 1/X/2. Model ma sens tylko wtedy, gdy wyraźnie go bije (niższy log-loss).
-- **Kursy bukmacherów** (football-data.co.uk: Pinnacle, średnia rynku albo Bet365) są pokazywane pod prognozą. Zielone pole „value” oznacza, że według modelu zakład daje co najmniej 5% oczekiwanego zysku (szansa z modelu × kurs − 1). Zakładka „Model” pokazuje, czy model jest lepszy od kursów zamknięcia i ile dałyby zakłady „value” w backteście.
+- **Kursy bukmacherów** (football-data.co.uk: Pinnacle, średnia rynku albo Bet365) są pokazywane pod prognozą. Gdy mecz ma kursy, pasek szans pokazuje **prognozę łączoną**: model połączony z kursami, z wagą dobieraną automatycznie w backteście (pod paskiem widać też „sam model”). „Value” oznacza, że prognoza łączona daje co najmniej 10% oczekiwanego zysku przy najlepszym kursie u bukmacherów. Zakładka „Model” pokazuje wagę, jakość prognozy łączonej i wynik zakładów value przy kilku progach.
 - Model **nie uwzględnia** składów, kontuzji ani pogody. Te dane są pokazywane obok, a nie wliczane do prognozy. Model nie gwarantuje zysku z zakładów: rynek zwykle jest trudny do pobicia.
 
 ## Dodawanie i usuwanie lig (z iPhone'a)
