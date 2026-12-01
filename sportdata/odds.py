@@ -10,6 +10,8 @@ PRE = [("PS", ("PSH", "PSD", "PSA")), ("Avg", ("AvgH", "AvgD", "AvgA")), ("B365"
        ("Avg", ("BbAvH", "BbAvD", "BbAvA"))]
 # najlepszy kurs spośród bukmacherów w pliku (zbierany razem z „pre”) – po nim realnie się gra value
 BEST = [("Max", ("MaxH", "MaxD", "MaxA")), ("Max", ("BbMxH", "BbMxD", "BbMxA"))]
+# średni kurs rynku – realniejszy punkt odniesienia dla value niż „Max” (szczyt wielu, często zagranicznych bukmacherów)
+AVG = [("Avg", ("AvgH", "AvgD", "AvgA")), ("Avg", ("BbAvH", "BbAvD", "BbAvA"))]
 CLOSING = [("PS", ("PSCH", "PSCD", "PSCA")), ("Avg", ("AvgCH", "AvgCD", "AvgCA")),
            ("B365", ("B365CH", "B365CD", "B365CA"))]
 
@@ -38,16 +40,18 @@ def _pick(row, options):
 
 
 def from_row(row, finished):
-    """Wiersz CSV -> (pre, pre_src, closing, closing_src). W plikach z terminarzem nowych lig kolumny
+    """Wiersz CSV -> (pre, pre_src, closing, closing_src, best, avg). W plikach z terminarzem nowych lig kolumny
     „zamknięcia” (PSCH…) to po prostu bieżące kursy, więc dla meczu przyszłego traktujemy je jak „pre”."""
     pre, ps = _pick(row, PRE)
     cl, cs = _pick(row, CLOSING)
     if not finished and cl and not pre:
         pre, ps, cl, cs = cl, cs, None, None
         best, _ = _pick(row, [("Max", ("MaxCH", "MaxCD", "MaxCA"))])
+        avg, _ = _pick(row, [("Avg", ("AvgCH", "AvgCD", "AvgCA"))])
     else:
         best, _ = _pick(row, BEST)
-    return pre, ps, cl, cs, best
+        avg, _ = _pick(row, AVG)
+    return pre, ps, cl, cs, best, avg
 
 
 def ou_from_row(row):
@@ -56,23 +60,25 @@ def ou_from_row(row):
 
 
 def save(con, comp, utc, home_id, away_id, row, finished, now):
-    pre, ps, cl, cs, best = from_row(row, finished)
+    pre, ps, cl, cs, best, avg = from_row(row, finished)
     ou = ou_from_row(row)
     if not pre and not cl and not any(ou):
         return False
     con.execute(
         """INSERT INTO odds (competition, home_id, away_id, day, pre_h, pre_d, pre_a, pre_src,
-                             cl_h, cl_d, cl_a, cl_src, updated_at, best_h, best_d, best_a)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                             cl_h, cl_d, cl_a, cl_src, updated_at, best_h, best_d, best_a, avg_h, avg_d, avg_a)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(competition, home_id, away_id, day) DO UPDATE SET
              pre_h=COALESCE(excluded.pre_h, pre_h), pre_d=COALESCE(excluded.pre_d, pre_d),
              pre_a=COALESCE(excluded.pre_a, pre_a), pre_src=COALESCE(excluded.pre_src, pre_src),
              cl_h=COALESCE(excluded.cl_h, cl_h), cl_d=COALESCE(excluded.cl_d, cl_d),
              cl_a=COALESCE(excluded.cl_a, cl_a), cl_src=COALESCE(excluded.cl_src, cl_src),
              best_h=COALESCE(excluded.best_h, best_h), best_d=COALESCE(excluded.best_d, best_d),
-             best_a=COALESCE(excluded.best_a, best_a), updated_at=excluded.updated_at""",
+             best_a=COALESCE(excluded.best_a, best_a), avg_h=COALESCE(excluded.avg_h, avg_h),
+             avg_d=COALESCE(excluded.avg_d, avg_d), avg_a=COALESCE(excluded.avg_a, avg_a),
+             updated_at=excluded.updated_at""",
         (comp, home_id, away_id, utc[:10], *(pre or (None,) * 3), ps, *(cl or (None,) * 3), cs, now,
-         *(best or (None,) * 3)))
+         *(best or (None,) * 3), *(avg or (None,) * 3)))
     if any(ou):
         vals = [x for part in ou for x in (part or (None, None))]
         con.execute(f"""UPDATE odds SET {", ".join(f"{c}=COALESCE(?, {c})" for c in OU_COLS)}
@@ -82,7 +88,7 @@ def save(con, comp, utc, home_id, away_id, row, finished, now):
 
 
 def by_match(con):
-    """{id meczu: {"pre", "closing", "best": [1,X,2] | None, "src": ...}}."""
+    """{id meczu: {"pre", "closing", "best", "avg": [1,X,2] | None, "src": ...}}."""
     table = {}
     for r in con.execute("SELECT * FROM odds"):
         table.setdefault((r["competition"], r["home_id"], r["away_id"]), []).append(dict(r))
@@ -100,8 +106,9 @@ def by_match(con):
         pre = [best["pre_h"], best["pre_d"], best["pre_a"]] if best["pre_h"] else None
         cl = [best["cl_h"], best["cl_d"], best["cl_a"]] if best["cl_h"] else None
         top = [best["best_h"], best["best_d"], best["best_a"]] if best["best_h"] else None
+        avg = [best["avg_h"], best["avg_d"], best["avg_a"]] if best.get("avg_h") else None
         pair = lambda a, b: [best[a], best[b]] if best.get(a) and best.get(b) else None
-        out[m["id"]] = {"pre": pre, "closing": cl, "best": top, "src": best["pre_src"] or best["cl_src"],
+        out[m["id"]] = {"pre": pre, "closing": cl, "best": top, "avg": avg, "src": best["pre_src"] or best["cl_src"],
                         "ou_pre": pair("ou_pre_o", "ou_pre_u"), "ou_best": pair("ou_best_o", "ou_best_u"),
                         "ou_closing": pair("ou_cl_o", "ou_cl_u")}
     return out

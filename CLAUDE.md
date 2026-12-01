@@ -31,6 +31,10 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   Reszta dostaje id `team_id("uefa", nazwa)` i herb z OpenLigaDB. Id meczu z `matchID`. `puchar: true` = bez tabeli.
 - Kontrola lig (`sportdata/health.py`): błąd kroku, 0 meczów, mecz TIMED > 5 dni po terminie → `problems.txt`,
   ostrzeżenie w aplikacji i czerwony ostatni krok workflow (mail), już po zapisie danych i publikacji strony.
+  Kroki dodatkowe (`health.OPTIONAL`: pogoda, geolokalizacja, kontuzje, stadiony, kursy) to tylko żółte ostrzeżenie
+  w aplikacji (`warnings` w danych strony), bez czerwonego przebiegu i maila.
+- Workflow najpierw uruchamia `tests/test_pipeline.py`; gdy test nie przejdzie, nic się nie publikuje.
+  Aplikacja pokazuje wiek danych i żółty pasek, gdy mają ponad 18 h.
 - **Lista lig: `data/leagues.json`** (lista `ligi`, pole `source`; `mozliwe_ligi` = gotowe wpisy do skopiowania).
   Właściciel edytuje ją sam na github.com, więc `config.load_leagues` zgłasza błędy po polsku.
 - Open-Meteo: pogoda w godzinie meczu (bez klucza).
@@ -52,9 +56,12 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 - Prognoza łączona (od 1.12.2026): p ∝ p_model^w · p_rynek_pre^(1−w); w dobierane w każdym przebiegu na backteście
   (`model.fit_blend`, siatka co 0,05). Na bazie z 1.12.2026: w = 0,05 – model prawie nic nie dodaje do Pinnacle
   (log-loss: model 0,985, kursy pre 0,968, łączona 0,968). W `predictions` p_* = prognoza łączona, m_* = sam model.
-- Value = prognoza łączona × najlepszy kurs (MaxH… z football-data.co.uk, kolumny best_* w `odds`) − 1 ≥ `VALUE_EDGE`
-  (10%). Względem tych samych kursów Pinnacle value praktycznie nie istnieje; sens ma tylko przy lepszej cenie u innego
-  bukmachera. Backtest pokazuje ROI dla progów `VALUE_EDGES`. Kolumny best_* dopisuje `db.connect` (migracja).
+- Value (od 1.12.2026, `sportdata/value.py`) = prognoza łączona × **średni kurs rynku** (AvgH…, kolumny avg_* w `odds`,
+  `VALUE_ODDS = "avg"`; gdy brak – kurs „pre”) − 1 ≥ `VALUE_EDGE` (10%). Wcześniej liczone od najlepszego kursu (MaxH…,
+  best_*), który w backteście dawał +44% przy 58 zakładach, ale to szczyt wielu, często zagranicznych bukmacherów –
+  zwykle niedostępny w Polsce. Typ value zapisuje się raz, przed meczem, w tabeli `value_bets` (kurs średni i najlepszy
+  z tej chwili) i się nie zmienia; zakładka Model pokazuje bilans na żywo. Backtest: `value` (Max) i `value_avg`.
+  Kolumny best_*/avg_* dopisuje `db.connect` (migracja).
 - Over/Under 2,5: kursy P>2.5/Avg>2.5/B365>2.5 (pre), Max>2.5 (best), PC>2.5… (closing) w kolumnach ou_* tabeli `odds`;
   backtest `ou` porównuje p_over25 modelu z rynkiem, dobiera wagę łączenia i liczy value (w aplikacji tylko informacyjnie).
 - Ostrzeżenia „kiedy nie ufać modelowi” (`TRUST_GAP` = 10 pp różnicy model–kursy pre, `FEW_MATCHES` = 10 meczów drużyny):

@@ -197,17 +197,19 @@ def test_odds():
     season = rows[-1]["season"]
     csv_name = lambda t: f"Klub {t * 7 % 1000}"
     lines = ["Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,PSH,PSD,PSA,MaxH,MaxD,MaxA,PSCH,PSCD,PSCA,"
-             "P>2.5,P<2.5,Max>2.5,Max<2.5,PC>2.5,PC<2.5"]
+             "P>2.5,P<2.5,Max>2.5,Max<2.5,PC>2.5,PC<2.5,AvgH,AvgD,AvgA"]
     for r in rows:
         if r["season"] != season:
             continue
         d = datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00")).astimezone(fdc.UK)
         lines.append(f"E0,{d:%d/%m/%Y},{d:%H:%M},{csv_name(r['home_id'])},{csv_name(r['away_id'])},"
-                     f"{r['home_goals']},{r['away_goals']},2.10,3.40,3.60,2.30,3.60,3.90,2.00,3.50,3.80,1.90,1.95,2.00,2.05,1.85,2.00")
+                     f"{r['home_goals']},{r['away_goals']},2.10,3.40,3.60,2.30,3.60,3.90,2.00,3.50,3.80,1.90,1.95,2.00,2.05,1.85,2.00,2.05,3.30,3.50")
     up = q("SELECT * FROM matches WHERE competition='PL' AND status='TIMED' ORDER BY utc_date")[0]
     d = datetime.fromisoformat(up["utc_date"].replace("Z", "+00:00")).astimezone(fdc.UK)
-    fixtures = ("Div,Date,Time,HomeTeam,AwayTeam,PSH,PSD,PSA\n"
-                f"E0,{d:%d/%m/%Y},{d:%H:%M},{csv_name(up['home_id'])},{csv_name(up['away_id'])},1.50,4.20,6.50\n")
+    # średni kurs gospodarza zawyżony celowo (2,20 przy Pinnacle 1,50) → typ value do zapisania
+    fixtures = ("Div,Date,Time,HomeTeam,AwayTeam,PSH,PSD,PSA,MaxH,MaxD,MaxA,AvgH,AvgD,AvgA\n"
+                f"E0,{d:%d/%m/%Y},{d:%H:%M},{csv_name(up['home_id'])},{csv_name(up['away_id'])},1.50,4.20,6.50,"
+                "2.40,4.40,7.00,2.20,4.00,6.00\n")
     files = {f"mmz4281/{fdc._season_path(season)}/E0.csv": "\n".join(lines) + "\n", "fixtures.csv": fixtures}
     fdc._get = lambda path: files[path]
     out = fdc.fetch_odds(con, "PL", season)
@@ -224,13 +226,14 @@ def test_odds():
     book = odds.by_match(con)
     assert book[up["id"]]["pre"] == [1.5, 4.2, 6.5] and book[up["id"]]["closing"] is None
     done = [r for r in rows if r["season"] == season][0]
-    assert {k: book[done["id"]][k] for k in ("pre", "closing", "best", "src")} == \
-        {"pre": [2.1, 3.4, 3.6], "closing": [2.0, 3.5, 3.8], "best": [2.3, 3.6, 3.9], "src": "PS"}
+    assert {k: book[done["id"]][k] for k in ("pre", "closing", "best", "avg", "src")} == \
+        {"pre": [2.1, 3.4, 3.6], "closing": [2.0, 3.5, 3.8], "best": [2.3, 3.6, 3.9], "avg": [2.05, 3.3, 3.5], "src": "PS"}
+    assert book[up["id"]]["avg"] == [2.2, 4.0, 6.0]
     assert book[done["id"]]["ou_pre"] == [1.9, 1.95] and book[done["id"]]["ou_best"] == [2.0, 2.05]
     assert book[done["id"]]["ou_closing"] == [1.85, 2.0]
     # kolumny „zamknięcia” w terminarzu nowych lig to bieżące kursy
     assert odds.from_row({"PSCH": "2", "PSCD": "3", "PSCA": "4"}, False)[:2] == ([2.0, 3.0, 4.0], "PS")
-    assert odds.from_row({"B365H": "2", "B365D": "", "B365A": "4"}, True) == (None, None, None, None, None)
+    assert odds.from_row({"B365H": "2", "B365D": "", "B365A": "4"}, True) == (None,) * 6
     assert odds.ou_from_row({"Avg>2.5": "1.8", "Avg<2.5": "2.0"}) == ([1.8, 2.0], None, None)
     # stara baza z gałęzi "data" (bez nowych kolumn) dostaje je przy połączeniu
     old = Path(tempfile.mkdtemp()) / "old.db"
@@ -243,7 +246,7 @@ def test_odds():
                " exp_home REAL, exp_away REAL, p_over25 REAL, p_btts REAL, top_score TEXT, created_at TEXT)")
     c0.commit(); c0.close()
     c1 = db.connect(old)
-    assert {"best_h", "best_a"} <= {r[1] for r in c1.execute("PRAGMA table_info(odds)")}
+    assert {"best_h", "best_a", "avg_h"} <= {r[1] for r in c1.execute("PRAGMA table_info(odds)")}
     assert "blend_w" in {r[1] for r in c1.execute("PRAGMA table_info(predictions)")}
     # łączenie z rynkiem: w=1 sam model, w=0 sam rynek; waga dobrana tak, by log-loss był najniższy
     assert m_.blend([0.5, 0.3, 0.2], [0.4, 0.3, 0.3], 1.0) == [0.5, 0.3, 0.2]
@@ -264,6 +267,8 @@ def test_odds():
     assert bt["ou"]["n"] > 0 and 0 <= bt["ou"]["w"] <= 1 and len(bt["ou"]["value"]) == len(m_.VALUE_EDGES)
     assert set(bt["trust"]) >= {"zgodne"} and all(t["n"] > 0 for t in bt["trust"].values())
     assert 0 <= bt["blend"]["w"] <= 1 and [v["edge"] for v in bt["blend"]["value"]] == list(m_.VALUE_EDGES)
+    assert [v["edge"] for v in bt["blend"]["value_avg"]] == list(m_.VALUE_EDGES)
+    assert any(p.get("odds_avg") for p in played)
     assert m_.backtest(played, now, weeks=8, league_prior=None)["n"] == bt["n"]
     mod = m_.PoissonModel().fit(played, now)
     assert set(mod.league) == {"PL", "BL1"} and mod.params("XYZ") == (mod.mu, mod.home_adv)
@@ -272,10 +277,23 @@ def test_odds():
     pr = q("SELECT * FROM predictions WHERE match_id=?", up["id"])[0]
     assert pr["blend_w"] == 0.3 and pr["m_home"] != pr["p_home"]   # mecz z kursami: prognoza łączona
     assert q("SELECT COUNT(*) FROM predictions WHERE blend_w=1")[0][0] > 0     # bez kursów: sam model
-    from sportdata import dashboard
-    dashboard.build(con, mod, bt, now)
+    # typ value zapisany przed meczem po średnim kursie; drugi przebieg go nie zmienia ani nie dubluje
+    from sportdata import dashboard, value
+    assert value.track(con, now) == "1 nowych typów value"
+    con.execute("UPDATE odds SET avg_h=1.4 WHERE competition='PL' AND avg_h=2.2")
+    assert value.track(con, now) == "0 nowych typów value"
+    vb = q("SELECT * FROM value_bets")[0]
+    assert vb["match_id"] == up["id"] and vb["pick"] == 0 and vb["odds"] == 2.2 and vb["odds_max"] == 2.4
+    sm = value.summary(con)
+    assert sm["pending"] == 1 and sm["n"] == 0
+    dashboard.build(con, mod, bt, now, None, None, ["Krok „pogoda” nie udał się"])
     html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
-    assert '"odds":[1.5,4.2,6.5]' in html and '"value_edge"' in html
+    assert '"odds":[1.5,4.2,6.5]' in html and '"value_edge"' in html and '"warnings":["Krok' in html
+    assert '"value":{"i":0' in html and '"max":2.4' in html
+    con.execute("UPDATE matches SET status='FINISHED', home_goals=2, away_goals=0 WHERE id=?", (up["id"],))
+    sm = value.summary(con)
+    assert sm["n"] == 1 and sm["hits"] == 1 and abs(sm["profit"] - 1.2) < 1e-9 and abs(sm["profit_max"] - 1.4) < 1e-9
+    con.execute("UPDATE matches SET status='TIMED', home_goals=NULL, away_goals=NULL WHERE id=?", (up["id"],))
     print("kursy:", out, "| łączenie:", {k: bt["blend"][k] for k in ("w", "n")}, bt["blend"]["value"][1])
 
 
@@ -324,16 +342,17 @@ def test_cups_and_health():
                            "XX": {"name": "Pusta liga"}})
     health.LEAGUES = config.LEAGUES
     try:
-        pr = health.check(con, ["EL: sezon (OpenLigaDB)", "pogoda"], now, 2026)
+        pr, wr = health.check(con, ["EL: sezon (OpenLigaDB)", "pogoda", "PL: kursy (football-data.co.uk)"], now, 2026)
     finally:
         config.LEAGUES.clear(); config.LEAGUES.update(saved)
     assert any("Serie A" in p and "bez wyniku" in p and "(1)" in p for p in pr), pr
     assert any("Liga Europy" in p and "nie udało się" in p for p in pr), pr
     assert any("Pusta liga" in p and "brak meczów" in p for p in pr), pr
-    assert any("pogoda" in p for p in pr) and len(pr) == 4, pr
+    assert len(pr) == 3 and not any("pogoda" in p for p in pr), pr   # pogoda i kursy = tylko ostrzeżenia
+    assert len(wr) == 2 and any("pogoda" in w for w in wr) and any("kursy" in w for w in wr), wr
     health.PROBLEMS_FILE = Path(tempfile.mkdtemp()) / "problems.txt"
-    health.report(pr)
-    assert health.PROBLEMS_FILE.read_text(encoding="utf-8").count("\n") == 4
+    health.report(pr, wr)
+    assert health.PROBLEMS_FILE.read_text(encoding="utf-8").count("\n") == 3
     health.report([])
     assert health.PROBLEMS_FILE.read_text(encoding="utf-8") == ""
 

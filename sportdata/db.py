@@ -47,8 +47,15 @@ CREATE TABLE IF NOT EXISTS odds (
     cl_h REAL, cl_d REAL, cl_a REAL, cl_src TEXT,
     updated_at TEXT,
     best_h REAL, best_d REAL, best_a REAL,   -- najlepszy kurs w pliku (MaxH…) z chwili „pre”
+    avg_h REAL, avg_d REAL, avg_a REAL,      -- średni kurs rynku (AvgH…) z chwili „pre” – odniesienie dla value
     ou_pre_o REAL, ou_pre_u REAL, ou_best_o REAL, ou_best_u REAL, ou_cl_o REAL, ou_cl_u REAL,  -- Over/Under 2,5
     PRIMARY KEY (competition, home_id, away_id, day)
+);
+-- Typy value zapisane w chwili, gdy się pojawiły (przed meczem) – uczciwy bilans „na żywo”
+CREATE TABLE IF NOT EXISTS value_bets (
+    match_id INTEGER PRIMARY KEY,
+    created_at TEXT, pick INTEGER,           -- 0/1/2 = 1/X/2
+    prob REAL, odds REAL, odds_max REAL, ev REAL   -- prognoza, kurs średni (odniesienie), najlepszy kurs, przewaga
 );
 -- Nazwy drużyn z football-data.co.uk dla lig z football-data.org (do kursów z terminarza)
 CREATE TABLE IF NOT EXISTS team_alias (
@@ -64,7 +71,7 @@ def connect(path=DB_PATH):
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
     # baza z gałęzi "data" bywa starsza od kodu: dopisujemy brakujące kolumny
-    for table, new in (("odds", ("best_h", "best_d", "best_a", "ou_pre_o", "ou_pre_u", "ou_best_o", "ou_best_u",
+    for table, new in (("odds", ("best_h", "best_d", "best_a", "avg_h", "avg_d", "avg_a", "ou_pre_o", "ou_pre_u", "ou_best_o", "ou_best_u",
                                  "ou_cl_o", "ou_cl_u")),
                        ("predictions", ("m_home", "m_draw", "m_away", "blend_w"))):
         cols = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}

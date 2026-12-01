@@ -5,7 +5,7 @@ import argparse
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
-from . import db, model as mdl, dashboard, odds, health, coupon
+from . import db, model as mdl, dashboard, odds, health, coupon, value
 from .config import LEAGUES, UPCOMING_DAYS, iso
 from .sources import football_data, football_data_csv, schedules, cups, weather, injuries
 
@@ -88,7 +88,7 @@ def fetch_all(con, now):
 
 def finished_matches(con):
     """Rozegrane mecze dla modelu; "odds" = kursy zamknięcia, "odds_pre" = kursy przed meczem,
-    "odds_best" = najlepszy kurs przed meczem (gdy są)."""
+    "odds_best" = najlepszy kurs przed meczem, "odds_avg" = średni kurs rynku przed meczem (gdy są)."""
     book = odds.by_match(con)
     out = []
     for r in con.execute("""SELECT * FROM matches WHERE status='FINISHED'
@@ -96,7 +96,7 @@ def finished_matches(con):
         o = book.get(r["id"], {})
         out.append(dict(id=r["id"], home=r["home_id"], away=r["away_id"], hg=r["home_goals"], ag=r["away_goals"],
                         date=r["utc_date"], comp=r["competition"], odds=o.get("closing"), odds_pre=o.get("pre"),
-                        odds_best=o.get("best"), ou_pre=o.get("ou_pre"), ou_best=o.get("ou_best"),
+                        odds_best=o.get("best"), odds_avg=o.get("avg"), ou_pre=o.get("ou_pre"), ou_best=o.get("ou_best"),
                         ou_closing=o.get("ou_closing")))
     return out
 
@@ -144,15 +144,16 @@ def main():
     blend_w = blend_w.get("w", 1.0)
     print(f"  waga modelu w prognozie łączonej z kursami: {blend_w:.2f} (0 = same kursy, 1 = sam model)")
     step("prognozy", predict_upcoming, con, model, now, blend_w)
+    step("typy value (zapis przed meczem)", value.track, con, now)
     # kupon dnia: najpierw rozliczenie poprzednich (wyniki już pobrane), potem nowy – raz dziennie, bez poprawek
     step("rozliczenie kuponów", coupon.settle, con, now)
     step("kupon dnia", coupon.make_today, con, model, now, odds.by_match(con), ((bt or {}).get("ou") or {}).get("w", 0.0))
     coupon_bt = step("backtest kuponu", coupon.backtest, played, now, 52)
-    problems = None
+    problems = warnings = None
     if not args.offline:
-        problems = health.check(con, FAILED, now, current_season(now))
-        step("kontrola lig", health.report, problems)
-    step("dashboard", dashboard.build, con, model, bt, now, problems, coupon_bt)
+        problems, warnings = health.check(con, FAILED, now, current_season(now))
+        step("kontrola lig", health.report, problems, warnings)
+    step("dashboard", dashboard.build, con, model, bt, now, problems, coupon_bt, warnings)
     if fetched == 0:
         sys.exit("Nie udało się pobrać żadnej ligi – sprawdź FOOTBALL_DATA_TOKEN i log powyżej.")
 

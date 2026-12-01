@@ -40,6 +40,7 @@ header > div { flex: 1; min-width: 0; }
 .offline { margin: 0 16px 4px; padding: 6px 10px; border-radius: 10px; font-size: 12px;
   background: #fef3c7; color: #92400e; }
 @media (prefers-color-scheme: dark) { .offline { background: #3a2f12; color: #fcd34d; } }
+.mut { color: var(--muted); font-size: 11px; }
 header h1 { margin: 0; font-size: 22px; }
 header .sub { color: var(--muted); font-size: 12px; }
 .chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 16px; scrollbar-width: none; }
@@ -131,6 +132,8 @@ p.warn { margin: 8px 16px; padding: 8px 12px; border-radius: 10px; font-size: 13
 <header><div><h1 id="title">Mecze</h1><div class="sub" id="sub"></div></div>
   <button id="refresh" aria-label="Odśwież dane" title="Odśwież dane">↻</button></header>
 <div class="offline" id="offline" hidden>Brak internetu: pokazuję ostatnio pobrane dane.</div>
+<div class="offline" id="stale" hidden></div>
+<div class="offline" id="soft" hidden></div>
 <div class="chips" id="chips"></div>
 <div class="warn" id="warn" hidden></div>
 <main id="main"></main>
@@ -159,13 +162,13 @@ function bar(p) {
   return `<div class="bar">${seg(p.p_home,"home")}${seg(p.p_draw,"draw")}${seg(p.p_away,"away")}</div>`;
 }
 
-// value liczone w Pythonie: prognoza (model połączony z kursami) × najlepszy kurs − 1 ≥ próg
+// value liczone w Pythonie i zapisywane przed meczem: prognoza (model połączony z kursami) × średni kurs rynku − 1 ≥ próg
 function oddsRow(m) {
   if (!m.odds) return "";
   const v = m.value, lab = ["1", "X", "2"];
   const inv = m.odds.map(x => 1 / x), s = inv.reduce((a, b) => a + b, 0);
   const cells = m.odds.map((o, i) => `<span class="${v && v.i === i ? "val" : ""}" title="rynek ${pct(inv[i] / s)}">${lab[i]} <b>${o.toFixed(2)}</b></span>`).join("");
-  const val = v ? `<div class="stats"><span class="hit">value ${lab[v.i]}: <b>+${Math.round(v.ev * 100)}%</b> przy kursie <b>${v.odds.toFixed(2)}</b>${v.best ? " (najlepszy u bukmacherów)" : ""}</span></div>` : "";
+  const val = v ? `<div class="stats"><span class="hit">value ${lab[v.i]}: <b>+${Math.round(v.ev * 100)}%</b> przy średnim kursie <b>${v.odds.toFixed(2)}</b>${v.max ? ` (najlepszy ${v.max.toFixed(2)})` : ""}</span></div>` : "";
   return `<div class="odds">${cells}</div>${val}`;
 }
 const WARN = { rozbiezne: "model mocno różni się od kursów – w takich meczach kursy były trafniejsze",
@@ -281,9 +284,9 @@ function model() {
       ${kpi(f3(l.log_loss), "log-loss (niżej = lepiej)")}${kpi(f3(l.brier), "Brier (niżej = lepiej)")}</div>`
     : `<div class="card note">Pojawi się, gdy rozegrane zostaną pierwsze mecze z zapisanymi prognozami.</div>`;
   if (l.market_n) {
-    h += `<div class="kpis">${kpi(`${f3(l.model_ll_m)} / ${f3(l.market_ll)}`, `log-loss prognoza / bukmacher (${l.market_n} meczów z kursami)`)}
-      ${l.bets ? kpi(sign(l.profit / l.bets), `wynik na zakład value (${l.bets} zakładów)`) : ""}</div>`;
+    h += `<div class="kpis">${kpi(`${f3(l.model_ll_m)} / ${f3(l.market_ll)}`, `log-loss prognoza / bukmacher (${l.market_n} meczów z kursami)`)}</div>`;
   }
+  h += valueLive();
   if (b && b.n) {
     h += `<div class="day">Backtest: ostatnie ${b.weeks} tygodni (${b.n} meczów)</div><div class="card"><table>
       <tr><th class="l"></th><th>Trafność</th><th>Log-loss</th><th>Brier</th></tr>
@@ -305,11 +308,13 @@ function model() {
         <tr><td class="l">przed meczem</td><td>${f3(B.model.log_loss)}</td><td>${f3(B.market.log_loss)}</td><td><b>${f3(B.blend.log_loss)}</b></td></tr>
         ${B.n_closing ? `<tr><td class="l">vs zamknięcie</td><td></td><td>${f3(C.closing.log_loss)}</td><td>${f3(C.blend.log_loss)}</td></tr>` : ""}
       </table><p class="note">Waga modelu: <b>${Math.round(B.w * 100)}%</b>, kursów: <b>${Math.round((1 - B.w) * 100)}%</b> (dobierana w każdej aktualizacji tak, żeby log-loss był najniższy). Pasek szans przy meczu pokazuje prognozę łączoną, gdy mecz ma kursy.</p></div>`;
-      h += `<div class="day">Value w backteście (stawka 1 j., najlepszy kurs)</div><div class="card"><table>
-        <tr><th class="l">Próg</th><th>Zakłady</th><th>Wynik</th><th>Na zakład</th></tr>
-        ${B.value.map(v => `<tr><td class="l">${v.edge === D.model.value_edge ? "<b>" : ""}≥ ${Math.round(v.edge * 100)}%${v.edge === D.model.value_edge ? " (w aplikacji)</b>" : ""}</td><td>${v.n}</td>
-          <td class="${v.profit >= 0 ? "hit" : "miss"}">${v.profit >= 0 ? "+" : "−"}${Math.abs(v.profit).toFixed(1)} j.</td><td>${v.roi == null ? "–" : sign(v.roi)}</td></tr>`).join("")}
-      </table><p class="note">Ujemny wynik przy każdym progu znaczy, że prognoza nie znajduje błędów rynku. Wtedy „value” w aplikacji to ciekawostka, a nie typ.</p></div>`;
+      const cell = v => v.n ? `<td class="${v.profit >= 0 ? "hit" : "miss"}">${v.n} · ${sign(v.roi)}</td>` : "<td>–</td>";
+      const avg = B.value_avg || [];
+      h += `<div class="day">Value w backteście (stawka 1 j.)</div><div class="card"><table>
+        <tr><th class="l">Próg</th><th>Średni kurs</th><th>Najlepszy kurs</th></tr>
+        ${B.value.map((v, i) => `<tr><td class="l">${v.edge === D.model.value_edge ? "<b>" : ""}≥ ${Math.round(v.edge * 100)}%${v.edge === D.model.value_edge ? " (w aplikacji)</b>" : ""}</td>
+          ${avg[i] ? cell(avg[i]) : "<td>–</td>"}${cell(v)}</tr>`).join("")}
+      </table><p class="note">Liczba zakładów · wynik na zakład. Aplikacja liczy value od <b>średniego kursu</b> rynku, bo taki da się realnie zagrać. „Najlepszy kurs” to szczyt wielu, często zagranicznych bukmacherów: wygląda lepiej, ale zwykle jest niedostępny. W Polsce dochodzi jeszcze 12% podatku od stawki. Ujemny wynik znaczy, że prognoza nie znajduje błędów rynku.</p></div>`;
     }
     if (b.trust) {
       const T_ = b.trust, row = (k, label) => T_[k] ? `<tr><td class="l">${label}</td><td>${T_[k].n}</td><td>${f3(T_[k].model)}</td><td>${f3(T_[k].market)}</td></tr>` : "";
@@ -403,12 +408,36 @@ function coupon() {
   return h;
 }
 
+// typy value zapisane przed meczem: prawdziwy bilans, bez poprawiania po fakcie
+function valueLive() {
+  const V = D.value;
+  if (!V || (!V.n && !V.pending)) return `<div class="day">Typy value na żywo</div><div class="card note">Brak zapisanych typów. Typ value zapisuje się, gdy prognoza × średni kurs daje co najmniej +${Math.round(D.model.value_edge * 100)}%.</div>`;
+  const kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  const j = x => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(2) + " j.";
+  let h = `<div class="day">Typy value na żywo</div><div class="kpis">${kpi(V.n ? `${V.hits}/${V.n}` : "–", "trafione / rozliczone")}
+    ${V.n ? kpi(j(V.profit), "wynik po średnim kursie") + kpi(j(V.profit_max), "wynik po najlepszym kursie") : ""}${kpi(V.pending, "czeka na wynik")}</div>`;
+  h += `<div class="card"><table><tr><th class="l">Mecz</th><th>Typ</th><th>Kurs</th><th>Wynik</th></tr>
+    ${V.recent.map(r => `<tr><td class="l">${esc(T(r.home).name)} – ${esc(T(r.away).name)}<br><span class="mut">${new Date(r.date).toLocaleDateString("pl-PL")} · ${esc(leagueName(r.comp))}</span></td>
+      <td>${["1", "X", "2"][r.pick]}<br><span class="mut">${pct(r.prob)}</span></td><td>${r.odds.toFixed(2)}</td>
+      <td class="${r.res == null ? "" : r.res ? "hit" : "miss"}">${r.res == null ? "⏳" : `${r.score} ${r.res ? "✓" : "✗"}`}</td></tr>`).join("")}
+  </table><p class="note">Typ zapisuje się w chwili, gdy pojawia się value, i potem się nie zmienia. Stawka 1 j. na typ.</p></div>`;
+  return h;
+}
+
 const VIEWS = { upcoming, results, table: tables, ratings, coupon, model };
 
 function render() {
   const [, , title] = TABS.find(t => t[0] === S.tab);
   $("title").textContent = title;
-  $("sub").textContent = "Aktualizacja: " + new Date(D.generated).toLocaleString("pl-PL");
+  // świeżość danych: aktualizacja planowo 2× dziennie (rano i przed północą), GitHub potrafi ją opóźnić
+  const age = (Date.now() - new Date(D.generated)) / 3600e3;
+  $("sub").textContent = "Dane z " + new Date(D.generated).toLocaleString("pl-PL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+    + (age >= 1 ? ` (${Math.floor(age)} h temu)` : " (przed chwilą)");
+  $("stale").hidden = age < 18;
+  $("stale").textContent = `⏰ Dane mają ponad ${Math.floor(age)} h. Aktualizacja mogła się nie udać albo się opóźnia – kursy i prognozy mogą być nieaktualne.`;
+  const soft = D.warnings || [];
+  $("soft").hidden = !soft.length;
+  $("soft").textContent = soft.map(w => "ℹ️ " + w).join(" · ");
   const codes = ["ALL", ...Object.keys(D.leagues)];
   $("chips").style.display = S.tab === "coupon" ? "none" : "";   // kupon obejmuje wszystkie ligi
   $("chips").innerHTML = codes.map(c => `<button class="chip ${S.league === c ? "on" : ""}" data-l="${c}">${c === "ALL" ? "Wszystkie" : esc(leagueName(c))}</button>`).join("");
