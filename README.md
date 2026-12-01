@@ -6,6 +6,7 @@ Wszystko działa za darmo w chmurze GitHuba, a wyniki oglądasz w Safari na iPho
 ```
 GitHub Actions (2× dziennie)
   ├─ football-data.org  → wyniki, terminarz, kluby        (darmowe, klucz)
+  ├─ football-data.co.uk → pozostałe ligi (pliki CSV)     (darmowe, bez klucza)
   ├─ OpenStreetMap      → współrzędne stadionów           (darmowe, raz na klub)
   ├─ Open-Meteo         → pogoda w godzinie meczu         (darmowe, bez klucza)
   ├─ API-Football       → kontuzje / zawieszenia          (opcjonalne, klucz)
@@ -14,8 +15,8 @@ GitHub Actions (2× dziennie)
 Baza SQLite → gałąź "data" w repozytorium
 ```
 
-**Ligi:** Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, Eredivisie, Primeira Liga, Championship i Liga Mistrzów.
-Listę zmieniasz w `sportdata/config.py`.
+**Ligi:** Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, Eredivisie, Primeira Liga, Championship, Liga Mistrzów,
+Ekstraklasa, 2. Bundesliga i Süper Lig. Listę zmieniasz w pliku `data/leagues.json` (patrz „Dodawanie i usuwanie lig”).
 
 ## Uruchomienie z iPada (ok. 15 minut)
 
@@ -50,6 +51,26 @@ Jeśli przebieg się nie uda, GitHub wyśle Ci maila.
 - Prognoza jest zapisywana **przed** meczem. Dzięki temu zakładka „Model” pokazuje uczciwą skuteczność, a nie dopasowanie do znanych już wyników.
 - **Punkt odniesienia** w backteście to stałe częstości 1/X/2. Model ma sens tylko wtedy, gdy wyraźnie go bije (niższy log-loss).
 - Model **nie uwzględnia** składów, kontuzji, pogody ani kursów bukmacherskich. Te dane są pokazywane obok, a nie wliczane do prognozy. Model nie gwarantuje zysku z zakładów.
+
+## Dodawanie i usuwanie lig (z iPhone'a)
+
+1. Otwórz <https://github.com/dkonczalskii-droid/Sport-analiza/blob/main/data/leagues.json> i stuknij ołówek (**Edit**).
+2. Na dole pliku jest lista `mozliwe_ligi`. Skopiuj z niej cały wiersz ligi, np.
+   `{"code": "B1", "name": "Jupiler Pro League", "country": "be", "source": "football-data.co.uk"},`
+   i wklej go na koniec listy `ligi`. Między wpisami musi być przecinek, a po ostatnim wpisie listy nie może go być.
+3. Żeby usunąć ligę, skasuj jej wiersz z listy `ligi`.
+4. Stuknij **Commit changes**. Liga pojawi się po najbliższej aktualizacji albo od razu po **Actions → Codzienna aktualizacja → Run workflow**.
+   Jeśli w pliku jest literówka, przebieg się nie uda, a log powie po polsku, w którym wierszu jest błąd.
+
+Skąd biorą się dane:
+
+- `"source": "football-data.org"`: 12 rozgrywek z darmowego planu (z listy jeszcze nieużywane: Brasileirão, MŚ, EURO). Wyniki na bieżąco.
+- `"source": "football-data.co.uk"`: darmowe pliki CSV dla ok. 35 lig, m.in. Ekstraklasa, 2. Bundesliga, Süper Lig, Serie B, Segunda, Ligue 2, ligi belgijska, szkocka, grecka, austriacka, szwajcarska, skandynawskie i MLS.
+  Ograniczenia: wyniki pojawiają się z opóźnieniem 1–3 dni (aktualizacja w nocy z niedzieli i ze środy), terminarz obejmuje tylko najbliższą kolejkę, brak Ligi Europy i Ligi Konferencji.
+  Pogoda działa tylko wtedy, gdy miasto da się odczytać z nazwy klubu; inne kluby możesz dopisać do `data/venues.json`.
+  Dane są udostępniane do użytku prywatnego.
+
+Liga Europy i Liga Konferencji są tylko w płatnych źródłach (np. płatny plan football-data.org).
 
 ## Kontuzje (opcjonalnie)
 
