@@ -4,7 +4,7 @@ import re
 import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
-from . import odds as odds_mod
+from . import odds as odds_mod, coupon as coupon_mod
 from .model import (outcome, score_probs, market_probs, market_probs2, value_bet, VALUE_EDGE,
                     TRUST_GAP, FEW_MATCHES)
 
@@ -45,7 +45,7 @@ def _standings(matches, teams):
     return rows
 
 
-def build(con, model, backtest, now, problems=None):
+def build(con, model, backtest, now, problems=None, coupon_bt=None):
     teams = {r["id"]: dict(r) for r in con.execute("SELECT * FROM teams")}
     wx = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM weather")}
     preds = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM predictions")}
@@ -150,7 +150,7 @@ def build(con, model, backtest, now, problems=None):
         }
 
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
-               "problems": problems or [], "upcoming": upcoming, "results": results, "backtest": backtest, "live": live,
+               "problems": problems or [], "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "backtest": backtest, "live": live,
                "model": {"mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE,
                          "blend_w": (backtest or {}).get("blend", {}) and backtest["blend"]["w"]}}
     DOCS_DIR.mkdir(exist_ok=True)

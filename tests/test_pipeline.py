@@ -338,6 +338,74 @@ def test_cups_and_health():
     assert health.PROBLEMS_FILE.read_text(encoding="utf-8") == ""
 
 
+def test_coupon():
+    """Kupon dnia: wybór typów, zapis raz dziennie, rozliczenie, backtest i zakładka w aplikacji."""
+    from datetime import timedelta
+    from sportdata import coupon, odds, dashboard
+    con = db.connect(Path(tempfile.mkdtemp()) / "coupon.db")
+    fill(con)
+    now = datetime.now(timezone.utc)
+    played = run.finished_matches(con)
+    mod = mdl.PoissonModel().fit(played, now)
+    # pierwsze nadchodzące mecze od jutra: kursy zgodne z modelem (bez ostrzeżeń); jeden z kursem za niskim
+    start = coupon.pl_day(now + timedelta(days=1))
+    ups = [r for r in con.execute("SELECT * FROM matches WHERE status='TIMED' ORDER BY utc_date")
+           if coupon.pl_day(datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00"))) >= start][:6]
+    assert len(ups) == 6
+    when = datetime.fromisoformat(ups[0]["utc_date"].replace("Z", "+00:00")) - timedelta(hours=3)
+    for i, r in enumerate(ups):
+        p = mod.predict(r["home_id"], r["away_id"], r["competition"])
+        q = [p["p_home"], p["p_draw"], p["p_away"]]
+        o = [round(0.95 / x, 2) for x in q]
+        con.execute("INSERT INTO odds (competition, home_id, away_id, day, pre_h, pre_d, pre_a, pre_src,"
+                    " ou_pre_o, ou_pre_u) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (r["competition"], r["home_id"], r["away_id"], r["utc_date"][:10], *o, "PS",
+                     round(0.95 / p["p_over25"], 2), round(0.95 / (1 - p["p_over25"]), 2)))
+        # ostatni mecz celowo daleko od rynku → ostrzeżenie, nie może trafić na kupon
+        if i == 5:
+            con.execute("UPDATE odds SET pre_h=?, pre_d=?, pre_a=? WHERE home_id=? AND away_id=?",
+                        (*[round(0.95 / x, 2) for x in (q[2], q[1], q[0])], r["home_id"], r["away_id"]))
+    con.commit()
+    run.predict_upcoming(con, mod, when, 0.05)
+    book = odds.by_match(con)
+    assert coupon.best_pick([0.7, 0.2, 0.1], [1.15, 5, 9]) is None            # kurs za niski
+    assert coupon.best_pick([0.5, 0.3, 0.2], [1.9, 3, 4], [0.6, 0.4], [1.6, 2.3]) == ("OU", 0, 0.6, 1.6)
+    out = coupon.make_today(con, mod, when, book, 0.1)
+    legs = con.execute("SELECT * FROM coupon_legs").fetchall()
+    c = con.execute("SELECT * FROM coupons").fetchone()
+    print("kupon:", out, [(l["market"], l["pick"], round(l["prob"], 2), l["odds"]) for l in legs])
+    if c["status"] == "none":   # dane syntetyczne bez wyraźnych faworytów – zasady wyboru sprawdzone wyżej
+        assert not legs
+    else:
+        assert c["status"] == "pending" and 2 <= len(legs) <= coupon.LEGS
+        assert ups[5]["id"] not in {l["match_id"] for l in legs}
+        assert all(l["prob"] >= coupon.MIN_PROB and l["odds"] >= coupon.MIN_ODDS for l in legs)
+        assert abs(c["prob"] - __import__("math").prod(l["prob"] for l in legs)) < 1e-9
+        # drugi przebieg tego samego dnia nie zmienia kuponu
+        assert "już jest" in coupon.make_today(con, mod, when + timedelta(hours=2), book, 0.1)
+        # rozliczenie: wszystkie typy trafione → wygrany; potem jeden przegrany → przegrany
+        for l in legs:
+            hg, ag = {("1X2", 0): (2, 0), ("1X2", 1): (1, 1), ("1X2", 2): (0, 2),
+                      ("OU", 0): (2, 1), ("OU", 1): (1, 0)}[(l["market"], l["pick"])]
+            con.execute("UPDATE matches SET status='FINISHED', home_goals=?, away_goals=? WHERE id=?", (hg, ag, l["match_id"]))
+        assert coupon.settle(con, when + timedelta(days=1)) == 1
+        assert con.execute("SELECT status FROM coupons").fetchone()[0] == "won"
+        s = coupon.summary(con)
+        assert s["stats"]["n"] == 1 and s["stats"]["won"] == 1 and abs(s["stats"]["profit"] - (c["odds"] - 1)) < 1e-9
+    assert coupon.leg_won("OU", 1, 1, 1) and not coupon.leg_won("OU", 0, 1, 1) and coupon.leg_won("1X2", 1, 2, 2)
+    # mecz przełożony: typ zwrócony, kupon liczony bez niego
+    assert coupon.payout([{"result": "void", "odds": 3.0}, {"result": "won", "odds": 1.5}]) == 1.5
+    con.execute("INSERT INTO coupons VALUES ('2000-01-01', '2000-01-01', 'pending', 2.0, 0.4, NULL)")
+    con.execute("INSERT INTO coupon_legs VALUES ('2000-01-01', -5, '1X2', 0, 2.0, 0.4, 'pending')")
+    coupon.settle(con, now)
+    assert con.execute("SELECT status FROM coupons WHERE day='2000-01-01'").fetchone()[0] == "void"
+    bt = coupon.backtest(played, now, 52)
+    assert bt["days"] >= 0 and "n" in bt
+    dashboard.build(con, mod, None, now, None, bt)
+    html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    assert '"coupon":{"coupons":[' in html and '"Kupon"' in html
+
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
@@ -345,4 +413,5 @@ if __name__ == "__main__":
     test_all()
     test_odds()
     test_cups_and_health()
+    test_coupon()
     print("OK")
