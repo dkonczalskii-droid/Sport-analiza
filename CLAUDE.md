@@ -41,7 +41,7 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 - Kursy (`sportdata/odds.py`, tabela `odds`): z plików football-data.co.uk, także dla lig z football-data.org
   (`ODDS_DIV`: PL→E0 itd.). Drużyny z football-data.org dopasowane bez słownika nazw: „głosowanie” meczów o tym samym
   wyniku tego samego dnia ±1 (`odds.map_teams`, wynik w `team_alias`). Kurs do meczu po (liga, gospodarz, gość, dzień ±2).
-  „pre” = Pinnacle/średnia/Bet365 sprzed meczu, „closing” = kursy zamknięcia. Value: p·kurs−1 ≥ `VALUE_EDGE` (5%).
+  „pre” = Pinnacle/średnia/Bet365 sprzed meczu, „closing” = kursy zamknięcia. Value: zob. niżej.
   Backtest liczy model vs kursy zamknięcia i wyniki per liga.
 - Prognoza łączona (od 1.12.2026): p ∝ p_model^w · p_rynek_pre^(1−w); w dobierane w każdym przebiegu na backteście
   (`model.fit_blend`, siatka co 0,05). Na bazie z 1.12.2026: w = 0,05 – model prawie nic nie dodaje do Pinnacle
