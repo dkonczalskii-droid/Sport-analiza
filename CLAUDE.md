@@ -95,6 +95,13 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   „lean” = wynik, który sam model widzi ≥ 2/5/10 pp wyżej niż rynek pre. Na bazie z 1.12.2026 (1288 meczów, 666 typów
   ≥ 5 pp): ruch rynku +0,03 pp (95%: −0,17…+0,23), kurs lepszy od zamknięcia 47% jak dla wszystkich wyników – model
   nie wyprzedza rynku. Na żywo (`clv.live`): typy value, kupony, lean z `predictions` (kurs z chwili prognozy w odds_*).
+- Wirtualny dziennik (`sportdata/journal.py`, tabela `journal`, od 1.12.2026; bez pieniędzy): dwa sposoby typowania,
+  zapis raz przed meczem: „shop” = najlepszy kurs (best_*) × uczciwa szansa z kursu „pre” bez marży (Pinnacle, gdy jest,
+  inaczej średnia) − 1 ≥ `EDGE` 2%, kurs < `MAX_ODDS` 5; „korekta” = średnia rynku z logit-korektą remisów/outsiderów
+  (`KOREKTA`, dopasowane na archiwum football-data.co.uk 2019–26) × najlepszy kurs. Rozliczenie także po podatku 12% od
+  stawki (wygrana = 0,88 × kurs), CLV wobec średniej na zamknięciu. Werdykt po `DECISION_N` = 500 typach: „tak” tylko,
+  gdy dolna granica CLV po podatku > 0. Na bazie 1.12.2026 (te same reguły na historii): shop 31 typów (CLV +11,9%),
+  korekta 174 typy (CLV +0,5%) – przy tym tempie 500 typów to lata (shop) / ok. rok (korekta).
 - Wersje modelu: `model.MODEL_VERSION` (podbijać ręcznie przy zmianie modelu, opis w `MODEL_NOTES`) + skrót kodu
   model.py/value.py i parametrów (`model.version()`). Zapisywana w `predictions.model_version`, `value_bets`,
   `coupon_legs`. Każda nowa prognoza (inna wersja/liczby/kurs) dopisywana do `prediction_log` (nic nie jest

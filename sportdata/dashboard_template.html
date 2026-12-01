@@ -393,6 +393,7 @@ function model() {
     h += `<div class="kpis">${kpi(`${f3(l.model_ll_m)} / ${f3(l.market_ll)}` + (l.diff_ci ? `<span class="mut ci">różnica ${f3(l.model_ll_m - l.market_ll)} (${f3(l.diff_ci[0])}…${f3(l.diff_ci[1])})</span>` : ""), `log-loss prognoza / bukmacher (${l.market_n} meczów z kursami)`)}</div>`;
   }
   h += valueLive();
+  h += journalSection();
   h += clvSection();
   h += versionsSection();
   if (b && b.n) {
@@ -533,6 +534,38 @@ function valueLive() {
       <td>${["1", "X", "2"][r.pick]}<br><span class="mut">${pct(r.prob)}</span></td><td>${r.odds.toFixed(2)}</td>
       <td class="${r.res == null ? "" : r.res ? "hit" : "miss"}">${r.res == null ? "⏳" : `${r.score} ${r.res ? "✓" : "✗"}`}</td></tr>`).join("")}
   </table><p class="note">Typ zapisuje się w chwili, gdy pojawia się value, i potem się nie zmienia. Stawka 1 j. na typ.</p></div>`;
+  return h;
+}
+
+// wirtualny dziennik typów (bez pieniędzy): czy „najlepszy kurs” daje przewagę po 12% podatku (sportdata/journal.py)
+function journalSection() {
+  const J = D.journal;
+  if (!J) return "";
+  const kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  const j = x => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(1).replace(".", ",") + " j.";
+  const VERD = { wait: "", go: `<p class="note hit"><b>Po ${J.target} typach: przewaga po podatku potwierdzona.</b> Można rozważyć małe stawki.</p>`,
+    stop: `<p class="note miss"><b>Po ${J.target} typach: brak przewagi po podatku.</b> Nie grać na prawdziwe pieniądze.</p>` };
+  let h = `<div class="day">Wirtualny dziennik (bez pieniędzy)</div>`;
+  for (const [s, name] of Object.entries(J.names)) {
+    const r = J.by[s], bt = (J.backtest || {})[s], prog = Math.min(1, r.n / J.target);
+    h += `<div class="card"><b>${esc(name)}</b>
+      <div class="bar" style="background:var(--chip);color:var(--text)"><div style="width:${Math.max(prog * 100, 0.5)}%;background:var(--accent)"></div>
+        <div style="flex:1">${r.n} / ${J.target} rozliczonych</div></div>
+      ${!r.n ? `<p class="note">Brak rozliczonych typów${r.pending ? `, ${r.pending} czeka na wynik` : ""}.</p>` : `<div class="kpis" style="margin-top:8px">
+        ${kpi(r.n ? j(r.net.profit) + (r.n > 1 ? ci(r.net.roi_lo, r.net.roi_hi) : "") : "–", "wynik po podatku 12% (zysk na typ, 95%)")}
+        ${kpi(r.n ? j(r.gross.profit) : "–", "wynik bez podatku")}
+        ${kpi(r.clv_n ? sign1(r.clv) + ci(r.clv_lo, r.clv_hi) : "–", `CLV bez podatku${r.clv_n ? `; po podatku ${sign1(r.clv_net)}` : ""}`)}
+        ${kpi(r.pending, "czeka na wynik")}</div>`}
+      ${VERD[r.verdict] || ""}
+      ${bt && bt.n ? `<p class="note">Te same reguły na rozegranych meczach z bazy: ${bt.n} typów, po podatku ${sign1(bt.net.roi)} ${ci(bt.net.roi_lo, bt.net.roi_hi)}, bez podatku ${sign1(bt.gross.roi)}, CLV ${bt.clv_n ? sign1(bt.clv) : "–"}.</p>` : ""}</div>`;
+  }
+  const R = J.recent || [];
+  if (R.length) h += `<div class="card"><table><tr><th class="l">Mecz</th><th>Typ</th><th>Kurs</th><th>Wynik</th></tr>
+    ${R.map(r => `<tr><td class="l">${esc(T(r.home).name)} – ${esc(T(r.away).name)}<br><span class="mut">${new Date(r.date).toLocaleDateString("pl-PL")} · ${r.s === "shop" ? "najlepszy kurs" : "korekta"}</span></td>
+      <td>${["1", "X", "2"][r.pick]}<br><span class="mut">+${Math.round(r.ev * 100)}%</span></td><td>${r.odds.toFixed(2)}<br><span class="mut">${(r.odds * (1 - J.tax)).toFixed(2)}</span></td>
+      <td class="${r.res == null ? "" : r.res ? "hit" : "miss"}">${r.res == null ? "⏳" : `${r.score} ${r.res ? "✓" : "✗"}`}</td></tr>`).join("")}
+  </table></div>`;
+  h += `<p class="note">Typy zapisują się przed meczem, gdy najlepszy kurs (szczyt wielu, głównie zagranicznych bukmacherów) jest o co najmniej ${Math.round(J.edge * 100)}% wyższy od uczciwej ceny, przy kursie poniżej ${J.max_odds}. Uczciwa cena = kurs Pinnacle bez marży, a gdy go brak (cały sezon 2026/27) – średnia rynku. „Korekta” dodatkowo poprawia stałe błędy rynku (niedoszacowane remisy, przeszacowani outsiderzy). W tabeli drugi kurs = po podatku 12% od stawki. CLV = kurs z chwili typu wobec średniej rynku na zamknięciu, bez marży. Decyzja po ${J.target} typach: grać tylko, gdy CLV po podatku jest pewnie dodatnie.</p>`;
   return h;
 }
 

@@ -5,7 +5,7 @@ import argparse
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
-from . import db, model as mdl, dashboard, odds, health, coupon, value, clv
+from . import db, model as mdl, dashboard, odds, health, coupon, value, clv, journal
 from .config import LEAGUES, UPCOMING_DAYS, iso
 from .sources import football_data, football_data_csv, schedules, cups, weather, injuries
 
@@ -166,6 +166,7 @@ def main():
     print(f"  waga modelu w prognozie łączonej z kursami: {blend_w:.2f} (0 = same kursy, 1 = sam model)")
     step("prognozy", predict_upcoming, con, model, now, blend_w)
     step("typy value (zapis przed meczem)", value.track, con, now)
+    step("wirtualny dziennik (zapis przed meczem)", journal.track, con, now)
     # kupon dnia: najpierw rozliczenie poprzednich (wyniki już pobrane), potem nowy – raz dziennie, bez poprawek
     step("rozliczenie kuponów", coupon.settle, con, now)
     step("kupon dnia", coupon.make_today, con, model, now, odds.by_match(con), ((bt or {}).get("ou") or {}).get("w", 0.0))
