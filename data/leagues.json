@@ -12,7 +12,9 @@
     {"code": "CL",  "name": "Liga Mistrzów",  "country": null, "source": "football-data.org", "apifootball": 2},
     {"code": "POL", "name": "Ekstraklasa",    "country": "pl", "source": "football-data.co.uk", "apifootball": 106},
     {"code": "D2",  "name": "2. Bundesliga",  "country": "de", "source": "football-data.co.uk", "apifootball": 79, "terminarz": {"openligadb": "bl2"}},
-    {"code": "T1",  "name": "Süper Lig",      "country": "tr", "source": "football-data.co.uk", "apifootball": 203, "terminarz": {"fixturedownload": "super-lig"}}
+    {"code": "T1",  "name": "Süper Lig",      "country": "tr", "source": "football-data.co.uk", "apifootball": 203, "terminarz": {"fixturedownload": "super-lig"}},
+    {"code": "EL",  "name": "Liga Europy",    "country": null, "source": "openligadb", "openligadb": "uel{sezon}"},
+    {"code": "ECL", "name": "Liga Konferencji", "country": null, "source": "openligadb", "openligadb": "uecl{sezon}"}
   ],
   "mozliwe_ligi": [
     {"code": "BSA", "name": "Brasileirão",            "country": "br", "source": "football-data.org"},

@@ -272,10 +272,70 @@ def test_odds():
     print("kursy:", out, "| łączenie:", {k: bt["blend"][k] for k in ("w", "n")}, bt["blend"]["value"][1])
 
 
+def test_cups_and_health():
+    """Liga Europy z OpenLigaDB (niemieckie nazwy → drużyny z lig krajowych) i codzienna kontrola lig."""
+    from datetime import timedelta
+    from sportdata import config, health
+    from sportdata.sources import cups, football_data_csv as fdc
+    now = datetime.now(timezone.utc)
+    z = lambda d: (now + timedelta(days=d)).strftime("%Y-%m-%dT%H:00:00Z")
+    con = db.connect(Path(tempfile.mkdtemp()) / "cups.db")
+    for tid, name, short in [(1, "Juventus FC", "Juventus"), (2, "AC Milan", "Milan"), (3, "FC Internazionale Milano", "Inter"),
+                             (4, "Sparta Rotterdam", "Sparta"), (5, "Olympique Lyonnais", "Olympique Lyon")]:
+        con.execute("INSERT INTO teams (id, name, short_name) VALUES (?,?,?)", (tid, name, short))
+        con.execute("INSERT INTO matches (id, competition, season, utc_date, status, home_id, away_id, home_goals, away_goals)"
+                    " VALUES (?,?,?,?,?,?,?,?,?)", (tid, "SA", 2026, z(-30), "FINISHED", tid, 99, 1, 0))
+    m = cups.map_teams(con, [("Juventus Turin", "Juventus"), ("AC Mailand", "AC Mailand"), ("Olympique Lyon", "Lyon"),
+                             ("Inter Club d'Escaldes", "Inter Escaldes"), ("Sparta Prag", "Sparta"),
+                             ("Celtic Glasgow", "Celtic")], now)
+    assert m == {"Juventus Turin": 1, "AC Mailand": 2, "Olympique Lyon": 5, "Inter Club d'Escaldes": None,
+                 "Sparta Prag": None, "Celtic Glasgow": None}, m
+    olg = [
+        {"matchID": 1, "matchDateTimeUTC": z(-7), "matchIsFinished": True, "group": {"groupOrderID": 4, "groupName": "4. Spieltag"},
+         "team1": {"teamName": "Juventus Turin"}, "team2": {"teamName": "Celtic Glasgow"},
+         "matchResults": [{"resultTypeID": 2, "pointsTeam1": 2, "pointsTeam2": 0}]},
+        {"matchID": 2, "matchDateTimeUTC": z(2), "matchIsFinished": False, "group": {"groupOrderID": 5},
+         "team1": {"teamName": "Celtic Glasgow"}, "team2": {"teamName": "AC Mailand"}, "matchResults": []},
+    ]
+    cups.get_json = lambda url, **kw: olg
+    config.LEAGUES["EL"] = {"name": "Liga Europy", "country": None, "source": "openligadb", "openligadb": "uel{sezon}",
+                            "puchar": True, "terminarz": None, "apifootball": None}
+    assert cups.fetch_cup(con, "EL", 2026).startswith("2 meczów, 2/3")
+    q = lambda sql, *a: con.execute(sql, a).fetchall()
+    fin = q("SELECT * FROM matches WHERE competition='EL' AND status='FINISHED'")[0]
+    assert fin["home_id"] == 1 and fin["away_id"] == fdc.team_id("uefa", "Celtic Glasgow") and fin["home_goals"] == 2
+    assert q("SELECT * FROM matches WHERE competition='EL' AND status='TIMED'")[0]["away_id"] == 2
+    cups.fetch_cup(con, "EL", 2026)                                  # drugi przebieg bez duplikatów
+    assert len(q("SELECT * FROM matches WHERE competition='EL'")) == 2
+
+    # kontrola: błąd pobierania, liga bez meczów, mecz bez wyniku długo po terminie
+    con.execute("INSERT INTO matches (id, competition, season, utc_date, status, home_id, away_id) VALUES (?,?,?,?,?,?,?)",
+                (77, "SA", 2026, z(-9), "TIMED", 1, 2))
+    saved = dict(config.LEAGUES)
+    config.LEAGUES.clear()
+    config.LEAGUES.update({"SA": saved.get("SA") or {"name": "Serie A"}, "EL": saved["EL"],
+                           "XX": {"name": "Pusta liga"}})
+    health.LEAGUES = config.LEAGUES
+    try:
+        pr = health.check(con, ["EL: sezon (OpenLigaDB)", "pogoda"], now, 2026)
+    finally:
+        config.LEAGUES.clear(); config.LEAGUES.update(saved)
+    assert any("Serie A" in p and "bez wyniku" in p and "(1)" in p for p in pr), pr
+    assert any("Liga Europy" in p and "nie udało się" in p for p in pr), pr
+    assert any("Pusta liga" in p and "brak meczów" in p for p in pr), pr
+    assert any("pogoda" in p for p in pr) and len(pr) == 4, pr
+    health.PROBLEMS_FILE = Path(tempfile.mkdtemp()) / "problems.txt"
+    health.report(pr)
+    assert health.PROBLEMS_FILE.read_text(encoding="utf-8").count("\n") == 4
+    health.report([])
+    assert health.PROBLEMS_FILE.read_text(encoding="utf-8") == ""
+
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
     test_schedules()
     test_all()
     test_odds()
+    test_cups_and_health()
     print("OK")

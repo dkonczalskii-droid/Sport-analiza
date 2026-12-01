@@ -25,6 +25,12 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   i Fixture Download (super-lig, scottish-premiership …). Nazwy klubów dopasowywane do nazw z CSV (`match_names`,
   ręczne wyjątki w `ALIASES`), id meczu jak w CSV. Ekstraklasa nie ma darmowego, legalnego źródła pełnego terminarza
   (open-matchday bierze ją ze Soccerway – odrzucone). ESPN site API zwracało 400.
+- Puchary z OpenLigaDB (`sources/cups.py`, `"source": "openligadb"`, `"openligadb": "uel{sezon}"`/`"uecl{sezon}"`):
+  niemieckie nazwy („Juventus Turin”) dopasowywane do drużyn z lig krajowych (słowa nazwy/skrótu ⊆ nazwa OL,
+  remis = brak; wyjątki w `cups.ALIASES`, np. „Sparta Prag” ≠ Sparta Rotterdam). Na 1.12.2026: 19/36 (EL), 11/36 (ECL).
+  Reszta dostaje id `team_id("uefa", nazwa)` i herb z OpenLigaDB. Id meczu z `matchID`. `puchar: true` = bez tabeli.
+- Kontrola lig (`sportdata/health.py`): błąd kroku, 0 meczów, mecz TIMED > 5 dni po terminie → `problems.txt`,
+  ostrzeżenie w aplikacji i czerwony ostatni krok workflow (mail), już po zapisie danych i publikacji strony.
 - **Lista lig: `data/leagues.json`** (lista `ligi`, pole `source`; `mozliwe_ligi` = gotowe wpisy do skopiowania).
   Właściciel edytuje ją sam na github.com, więc `config.load_leagues` zgłasza błędy po polsku.
 - Open-Meteo: pogoda w godzinie meczu (bez klucza).

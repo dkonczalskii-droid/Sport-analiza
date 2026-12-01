@@ -63,3 +63,12 @@ jobs:
 
       - id: deploy
         uses: actions/deploy-pages@v4
+
+      # Na końcu, żeby dane i strona były już zapisane. Czerwony przebieg = mail od GitHuba.
+      - name: Kontrola lig (błąd pobierania, brak meczów, brak wyników)
+        run: |
+          if [ -s problems.txt ]; then
+            while read -r line; do echo "::error::$line"; done < problems.txt
+            exit 1
+          fi
+          echo "Wszystkie ligi OK"

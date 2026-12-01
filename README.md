@@ -16,7 +16,7 @@ Baza SQLite → gałąź "data" w repozytorium
 ```
 
 **Ligi:** Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, Eredivisie, Primeira Liga, Championship, Liga Mistrzów,
-Ekstraklasa, 2. Bundesliga i Süper Lig. Listę zmieniasz w pliku `data/leagues.json` (patrz „Dodawanie i usuwanie lig”).
+Ekstraklasa, 2. Bundesliga, Süper Lig, Liga Europy i Liga Konferencji. Listę zmieniasz w pliku `data/leagues.json` (patrz „Dodawanie i usuwanie lig”).
 
 ## Uruchomienie z iPada (ok. 15 minut)
 
@@ -74,7 +74,16 @@ Skąd biorą się dane:
   Pogoda działa tylko wtedy, gdy miasto da się odczytać z nazwy klubu; inne kluby możesz dopisać do `data/venues.json`.
   Dane są udostępniane do użytku prywatnego.
 
-Liga Europy i Liga Konferencji są tylko w płatnych źródłach (np. płatny plan football-data.org).
+- `"source": "openligadb"`: puchary europejskie z OpenLigaDB (darmowe, licencja ODbL): Liga Europy (`"openligadb": "uel{sezon}"`) i Liga Konferencji (`"uecl{sezon}"`).
+  Kluby są dopasowywane do drużyn z naszych lig, więc model zna ich siłę. Kluby spoza naszych lig (np. Celtic, Salzburg) model zna tylko z meczów pucharowych, dlatego prognozy dla nich są ostrożniejsze.
+
+## Codzienna kontrola lig
+
+Po każdej aktualizacji sprawdzane jest, czy każda liga się pobrała, czy ma mecze w bazie i czy wyniki spływają (mecz bez wyniku ponad 5 dni po terminie).
+Gdy coś jest nie tak:
+
+- na górze aplikacji pojawia się czerwone ostrzeżenie z listą problemów,
+- przebieg w **Actions** kończy się na czerwono na ostatnim kroku „Kontrola lig”, a GitHub wysyła maila. Dane i strona są wtedy już zaktualizowane, więc pozostałe ligi działają normalnie.
 
 ## Kontuzje (opcjonalnie)
 
