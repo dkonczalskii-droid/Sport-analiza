@@ -36,6 +36,14 @@ def fill(con, seed=1):
                             (mid, code, now.year - 1 if rnd < 35 else now.year, rnd % 35 + 1, "REGULAR_SEASON",
                              date.isoformat().replace("+00:00", "Z"), "FINISHED" if done else "TIMED",
                              h, a, hg, ag, None, None, now.isoformat()))
+                if done:   # rożne, kartki, faule, strzały: zależne od siły drużyn (markets.py)
+                    ah, aa, dh, da = truth[h][0], truth[a][0], truth[h][1], truth[a][1]
+                    con.execute("INSERT OR REPLACE INTO match_stats VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                (code, h, a, date.date().isoformat(),
+                                 poisson(rng, 5.4 * ah ** 2 * da), poisson(rng, 4.4 * aa ** 2 * dh),
+                                 poisson(rng, 1.9 * dh), poisson(rng, 2.2 * da), 0, 0,
+                                 poisson(rng, 11.5 * dh ** 2), poisson(rng, 12.3 * da ** 2),
+                                 poisson(rng, 13.5 * ah ** 2), poisson(rng, 11 * aa ** 2), None))
                 con.execute("INSERT INTO weather VALUES (?,?,?,?,?,?,?)",
                             (mid, rng.uniform(-2, 18), rng.choice([0, 0, 0.4, 2.1]), rng.uniform(5, 35),
                              rng.choice([0, 2, 3, 61, 71]), "observed" if done else "forecast", now.isoformat()))
