@@ -139,6 +139,16 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   „gorszy” = przewaga kursów pre nad modelem (log-loss) wzrosła, przedział 95% zmiany cały > 0; „zbyt_pewny”/„zbyt_ostrozny”
   = średnia szansa faworyta modelu poza przedziałem 95% (Wilson) jego wygranych. Alarm → żółty pasek (`warnings`,
   `dashboard.drift_warnings`) + karta w zakładce Model. Na bazie 2.12.2026: w normie (zmiana −0,001, 95%: −0,027…+0,026).
+- Rożne, kartki, faule, strzały (`sportdata/markets.py`, od 2.12.2026) – **tylko informacyjnie, bez value i kuponu**
+  (brak kursów na te rynki w plikach). Dane: HC/AC, HY/AY, HF/AF, HS/AS (+ HR/AR, Referee) z plików football-data.co.uk,
+  zapisywane w `odds.save` → tabela `match_stats` (klucz jak `odds`), także poprzedni sezon raz jako historia (`run.fetch_all`).
+  Ekstraklasa (new/POL.csv) i puchary nie mają tych kolumn → brak prognoz. Model: średnia ligi dom/wyjazd × „atak” × „obrona”
+  rywala (średnie ważone, half-life 180 dni, prior 6 meczów), odchylenie od średniej ligi ściągane `alpha`, suma z ujemnego
+  dwumianu `r`; parametry z archiwum 2019–23 (rożne α 0,30, kartki 0,48, faule 0,85, strzały 0,72). Test 2023–26 (20 755 meczów,
+  Bonferroni na 8): log-loss Over vs średnia ligi – rożne 0,6891→0,6858, kartki 0,6533→0,6464, faule 0,6474→0,6200,
+  strzały 0,6577→0,6375. Sędzia poprawia kartki (0,6346), ale w pliku jest dopiero po meczu – nie używany. Prognoza wymaga
+  `MIN_TEAM` = 5 meczów obu drużyn; zapis przed meczem w `stat_predictions`. Linia Over = średnia ligi w dół + 0,5.
+  Aplikacja: rozwijane „📐” przy meczu, faktyczne sumy przy wyniku, tabela backtestu (`BT_WEEKS` = 26) w zakładce Model.
 - Pure Python, bez numpy.
 - Prognozy zapisywane **przed** meczem (tabela `predictions`) → uczciwa ocena „na żywo”.
 - Backtest kroczący (12 tygodni) vs stałe częstości 1X2.

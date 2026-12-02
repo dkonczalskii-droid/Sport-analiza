@@ -4,7 +4,7 @@ import re
 import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
-from . import season as season_mod, odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats
+from . import markets as markets_mod, season as season_mod, odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats
 from .model import (outcome, score_probs, market_probs, market_probs2, version, VALUE_EDGE, VALUE_EDGE_GROSS, TAX, VALUE_ODDS,
                     TRUST_GAP, FEW_MATCHES, MODEL_NOTES)
 
@@ -66,13 +66,17 @@ def drift_warnings(d):
     return out
 
 
-def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=None):
+def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=None, stat=None):
     teams = {r["id"]: dict(r) for r in con.execute("SELECT * FROM teams")}
     wx = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM weather")}
     preds = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM predictions")}
     inj = _injuries_by_team(con, teams)
     book = odds_mod.by_match(con)
     vbets = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM value_bets")}
+    stat = stat or {}
+    stat_pred = stat.get("pred") or {}   # rożne, kartki, faule, strzały: prognozy nadchodzących (markets.py)
+    stat_saved = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM stat_predictions")}
+    stat_done = markets_mod.by_match(con)
     team_out = {tid: {"name": t["short_name"] or t["name"], "crest": t["crest"]} for tid, t in teams.items()}
 
     def match_row(m):
@@ -110,6 +114,11 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
                 warn.append("malo_danych")
         if warn:
             d["warn"] = warn
+        if m["id"] in stat_pred and m["status"] in ("SCHEDULED", "TIMED"):
+            d["sm"] = stat_pred[m["id"]]
+        if m["id"] in stat_done:   # po meczu: faktyczne sumy i prognoza zapisana przed meczem (gdy była)
+            sp = stat_saved.get(m["id"]) or {}
+            d["sm_done"] = {k: [v, sp.get(k)] for k, v in stat_done[m["id"]].items()}
         if m["id"] in wx:
             w = wx[m["id"]]
             d["wx"] = {k: w[k] for k in ("temp_c", "precip_mm", "wind_kmh", "weather_code", "kind")}
@@ -209,6 +218,8 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
                "problems": problems or [], "warnings": warnings or [],
                "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "hist": hist, "backtest": backtest, "live": live,
+               "markets": {"meta": {k: {"name": v["name"], "icon": v["icon"]} for k, v in markets_mod.MARKETS.items()},
+                           "backtest": stat.get("backtest")},
                "model": {"version": version(), "mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_edge_gross": VALUE_EDGE_GROSS, "tax": TAX, "value_odds": VALUE_ODDS,
                          "blend_w": (backtest or {}).get("blend", {}) and backtest["blend"]["w"]}}
     # drużyny z kalendarzem .ics (kalendarz.build w tym samym przebiegu) → przycisk 📅 na stronie drużyny

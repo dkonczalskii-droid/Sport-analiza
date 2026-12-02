@@ -91,6 +91,19 @@ CREATE TABLE IF NOT EXISTS pl_odds (
     book_h TEXT, book_d TEXT, book_a TEXT,
     fair_h REAL, fair_d REAL, fair_a REAL
 );
+-- Statystyki rozegranych meczów z football-data.co.uk (sportdata/markets.py): rożne, kartki, faule, strzały.
+-- Klucz jak w `odds`; do meczu dopasowywane po dniu ±2. Ekstraklasa i puchary tych danych nie mają.
+CREATE TABLE IF NOT EXISTS match_stats (
+    competition TEXT, home_id INTEGER, away_id INTEGER, day TEXT,
+    hc INTEGER, ac INTEGER, hy INTEGER, ay INTEGER, hr INTEGER, ar INTEGER,
+    hf INTEGER, af INTEGER, hs INTEGER, as_ INTEGER, referee TEXT,
+    PRIMARY KEY (competition, home_id, away_id, day)
+);
+-- Prognozy sum (oczekiwane rożne, kartki, faule, strzały w meczu) zapisane PRZED meczem – tylko informacyjnie
+CREATE TABLE IF NOT EXISTS stat_predictions (
+    match_id INTEGER PRIMARY KEY, created_at TEXT,
+    rozne REAL, kartki REAL, faule REAL, strzaly REAL
+);
 -- Nazwy drużyn z football-data.co.uk dla lig z football-data.org (do kursów z terminarza)
 CREATE TABLE IF NOT EXISTS team_alias (
     competition TEXT, name TEXT, team_id INTEGER,

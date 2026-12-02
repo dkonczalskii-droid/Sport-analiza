@@ -75,9 +75,9 @@ def test_leagues_file():
             assert needle in str(e), e
 
 
-MAIN_CSV = """Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,FTR,HTHG,HTAG,HTR,B365H
-D2,01/08/2026,12:30,Hamburg,Hertha,2,1,H,1,0,H,1.9
-D2,08/08/2026,17:30,Hertha,Paderborn,0,0,D,0,0,D,2.1
+MAIN_CSV = """Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,FTR,HTHG,HTAG,HTR,Referee,HS,AS,HF,AF,HC,AC,HY,AY,HR,AR,B365H
+D2,01/08/2026,12:30,Hamburg,Hertha,2,1,H,1,0,H,,14,9,11,13,6,3,2,3,0,1,1.9
+D2,08/08/2026,17:30,Hertha,Paderborn,0,0,D,0,0,D,,,,,,,,,,,,2.1
 """
 EXTRA_CSV = """\ufeffCountry,League,Season,Date,Time,Home,Away,HG,AG,Res,PSCH
 Poland,Ekstraklasa,2025/2026,20/05/2026,18:00,Legia,Lech Poznan,3,3,D,2.0
@@ -122,6 +122,9 @@ def test_csv_source():
     assert {r["season"] for r in q("SELECT season FROM matches WHERE competition='POL'")} == {2025, 2026}
     # ta sama drużyna = to samo id w wynikach i terminarzu; id bezpieczne dla JavaScriptu
     assert len(q("SELECT * FROM teams WHERE name='Legia'")) == 1
+    # rożne, kartki, faule, strzały (markets.py): tylko wiersz z kompletem kolumn; Ekstraklasa ich nie ma
+    st = q("SELECT * FROM match_stats")
+    assert len(st) == 1 and (st[0]["hc"], st[0]["ac"], st[0]["hy"], st[0]["ay"], st[0]["as_"]) == (6, 3, 2, 3, 9)
     assert all(fdc.ID_BASE <= r["id"] < 2 ** 53 for r in q("SELECT id FROM matches UNION SELECT id FROM teams"))
     # ponowny terminarz (np. przełożony mecz) nie zostawia starych zapowiedzi
     files["fixtures.csv"] = "Div,Date,Time,HomeTeam,AwayTeam\n"
@@ -667,6 +670,34 @@ def test_kalendarz_i_powiadomienia():
     print("✓ kalendarze .ics i powiadomienia ntfy")
 
 
+def test_markets():
+    """Rożne, kartki, faule, strzały: model lepszy od średniej ligi na danych z ukrytą „siłą” drużyn,
+    prognozy przed meczem, faktyczne sumy po meczu i karta w zakładce Model."""
+    from sportdata import markets, dashboard
+    con = db.connect(Path(tempfile.mkdtemp()) / "markets.db")
+    fill(con)
+    now = datetime.now(timezone.utc)
+    sm, bt = markets.run(con, now)
+    r = bt["markets"]["rozne"]
+    print("rynki statystyczne:", {k: (v["n"], round(v["model"], 4), round(v["base"], 4)) for k, v in bt["markets"].items()})
+    assert r["n"] > 50 and r["model"] < r["base"]
+    assert bt["markets"]["faule"]["model"] < bt["markets"]["faule"]["base"]
+    # rozkład: ujemny dwumian sumuje się do 1, linia = średnia ligi w dół + 0,5
+    assert abs(sum(markets.nb_pmf(k, 9.8, 72.0) for k in range(80)) - 1) < 1e-9
+    assert markets.line_for(9.8) == 9.5 and markets.line_for(4.1) == 4.5
+    ids = [x["id"] for x in con.execute("SELECT id FROM matches WHERE status='TIMED'")]
+    pred = markets.predict_upcoming(con, sm, now, ids)
+    assert pred and all(0 < p["rozne"]["p_over"] < 1 and p["kartki"]["exp"] > 0 for p in pred.values())
+    assert len(con.execute("SELECT * FROM stat_predictions").fetchall()) == len(pred)
+    # drużyna bez historii: brak prognozy zamiast zgadywania
+    assert sm.predict("PL", 999999, 100, now.date()) is None
+    m = mdl.PoissonModel().fit(run.finished_matches(con), now)
+    dashboard.build(con, m, None, now, None, None, None, {"pred": pred, "backtest": bt})
+    html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    assert '"sm":{' in html and '"sm_done":{' in html and '"markets":{"meta"' in html
+    print("✓ rożne, kartki, faule, strzały")
+
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
@@ -680,4 +711,5 @@ if __name__ == "__main__":
     test_propline()
     test_season_and_drift()
     test_kalendarz_i_powiadomienia()
+    test_markets()
     print("OK")

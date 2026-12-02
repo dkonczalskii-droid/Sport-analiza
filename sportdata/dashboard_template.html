@@ -217,6 +217,24 @@ function warnRow(m) {
 function ouNote(m) {
   return m.ou ? `<span>kurs Over <b>${m.ou.odds[0].toFixed(2)}</b> (rynek ${pct(m.ou.market)})</span>` : "";
 }
+// rożne, kartki, faule, strzały (sportdata/markets.py): tylko informacyjnie – brak kursów, więc bez value
+const n1 = x => x.toFixed(1).replace(".", ",");
+function smRow(m) {
+  if (!m.sm) return "";
+  const M = D.markets.meta;
+  return `<details class="inj"><summary>📐 Rożne, kartki, faule, strzały</summary><div class="stats">${Object.keys(M).filter(k => m.sm[k]).map(k => {
+    const x = m.sm[k];
+    return `<span>${M[k].icon} ${esc(M[k].name)} <b>${n1(x.exp)}</b> <span class="mut">(liga ${n1(x.base)}) · Over ${n1(x.line)}: ${pct(x.p_over)}</span></span>`;
+  }).join("")}</div><p class="note">Oczekiwana suma w meczu. Tylko informacyjnie: brak kursów na te rynki, więc nie oceniamy value.</p></details>`;
+}
+function smDone(m) {
+  if (!m.sm_done) return "";
+  const M = D.markets.meta;
+  return `<div class="stats">${Object.keys(M).filter(k => m.sm_done[k]).map(k => {
+    const [v, e] = m.sm_done[k];
+    return `<span>${M[k].icon} <b>${v}</b>${e != null ? ` <span class="mut">(prog. ${n1(e)})</span>` : ""}</span>`;
+  }).join("")}</div>`;
+}
 function modelNote(p) {
   return p && p.model ? `<span>sam model <b>${p.model.map(pct).join(" / ")}</b></span>` : "";
 }
@@ -258,7 +276,7 @@ function upCard(m) {
         <span>Wynik <b>${esc(p.top_score)}</b></span>
         <span>Over 2.5 <b>${pct(p.p_over25)}</b></span>
         <span>BTTS <b>${pct(p.p_btts)}</b></span>${ouNote(m)}${modelNote(p)}</div>` : ""}
-      ${oddsRow(m)}${betRow(m)}${warnRow(m)}
+      ${oddsRow(m)}${betRow(m)}${warnRow(m)}${smRow(m)}
       ${w ? `<div class="stats"><span>${WX(w.weather_code)} <b>${Math.round(w.temp_c)}°C</b></span>
         <span>💧 <b>${w.precip_mm.toFixed(1)} mm</b></span><span>💨 <b>${Math.round(w.wind_kmh)} km/h</b></span></div>` : ""}
       ${inj ? `<details class="inj"><summary>🩹 Nieobecni: ${inj}</summary>${injList(m.inj_home, m.home)}${injList(m.inj_away, m.away)}</details>` : ""}
@@ -283,7 +301,7 @@ function resCard(m) {
     const wx = m.wx ? ` · ${WX(m.wx.weather_code)} ${Math.round(m.wx.temp_c)}°` : "";
     return `<div class="card"><div class="row"><div class="teams">${tm(m.home)}${tm(m.away)}</div>
       <div><div class="score">${m.hg}</div><div class="score">${m.ag}</div></div></div>
-      <div class="stats"><span>${esc(leagueName(m.comp))}${wx}</span></div>${verdict}</div>`;
+      <div class="stats"><span>${esc(leagueName(m.comp))}${wx}</span></div>${verdict}${smDone(m)}</div>`;
 }
 
 const plural = n => n === 1 ? "mecz" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "mecze" : "meczów";
@@ -490,6 +508,19 @@ function model() {
             <td>${L.home_adv ? "×" + L.home_adv.toFixed(2) : "–"}</td></tr>`; }).join("")}
       </table><p class="note">Model i Bukm. = log-loss (niżej = lepiej); gdy liga ma kursy, oba liczone na tych samych meczach z kursami zamknięcia. Dom = przewaga gospodarza, osobna dla każdej ligi (tak samo średnia goli).</p></div>`;
     }
+  }
+  const SB = D.markets && D.markets.backtest;
+  if (SB) {
+    const M = D.markets.meta, f4 = x => x.toFixed(4).replace(".", ","), sg = x => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(4).replace(".", ",");
+    h += `<div class="day">Rożne, kartki, faule, strzały (backtest ${SB.weeks} tyg.)</div><div class="card"><table>
+      <tr><th class="l">Rynek</th><th>Mecze</th><th>Model</th><th>Śr. ligi</th><th>Różnica</th></tr>
+      ${Object.keys(SB.markets).map(k => { const r = SB.markets[k];
+        const ok = r.hi != null && r.hi < 0;
+        return `<tr><td class="l">${M[k].icon} ${esc(M[k].name)}</td><td>${r.n}</td><td>${f4(r.model)}</td><td>${f4(r.base)}</td>
+          <td class="${ok ? "hit" : ""}">${sg(r.model - r.base)}${r.lo != null ? `<br><span class="mut ci">${sg(r.lo)}…${sg(r.hi)}</span>` : ""}</td></tr>`; }).join("")}
+    </table><p class="note">Log-loss linii Over (średnia ligi w dół + 0,5; niżej = lepiej). Przedział z korektą na ${Object.keys(M).length} rynki; zielone = model pewnie lepszy od samej średniej ligi.
+      Średni błąd sumy: ${Object.keys(SB.markets).map(k => `${M[k].icon} ${n1(SB.markets[k].mae_model)} vs ${n1(SB.markets[k].mae_base)}`).join(" · ")}.
+      Tylko informacyjnie: brak kursów na te rynki, więc nie da się sprawdzić value, a podatek 12% wymaga przewagi ≥ 13,6%. Bez Ekstraklasy i pucharów (brak danych).</p></div>`;
   }
   h += `<div class="card note">Wszystkie ligi razem: średnio goli na drużynę <b>${D.model.mu.toFixed(2)}</b> · przewaga gospodarza <b>×${D.model.home_adv.toFixed(2)}</b></div>`;
   h += `<p class="note">Dane: football-data.org, football-data.co.uk (wyniki i kursy), OpenLigaDB (ODbL), Fixture Download · pogoda: Open-Meteo (CC BY 4.0) · mapy: © OpenStreetMap</p>`;

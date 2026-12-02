@@ -6,6 +6,7 @@
 Kursy trzymamy w osobnej tabeli z kluczem (rozgrywki, gospodarz, gość, dzień), a do meczu dopasowujemy je
 z tolerancją ±2 dni – terminarz z innego źródła może mieć mecz o innej godzinie albo przesunięty o dzień."""
 from datetime import date
+from . import markets
 
 PRE = [("PS", ("PSH", "PSD", "PSA")), ("Avg", ("AvgH", "AvgD", "AvgA")), ("B365", ("B365H", "B365D", "B365A")),
        ("Avg", ("BbAvH", "BbAvD", "BbAvA"))]
@@ -61,6 +62,8 @@ def ou_from_row(row):
 
 
 def save(con, comp, utc, home_id, away_id, row, finished, now):
+    if finished:   # rożne, kartki, faule, strzały z tego samego wiersza (markets.py) – niezależnie od kursów
+        markets.save(con, comp, utc, home_id, away_id, row)
     pre, ps, cl, cs, best, avg = from_row(row, finished)
     ou = ou_from_row(row)
     if not pre and not cl and not any(ou):

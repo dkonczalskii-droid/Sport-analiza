@@ -5,7 +5,7 @@ import argparse
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
-from . import db, model as mdl, dashboard, odds, health, coupon, value, clv, journal, kalendarz, notify
+from . import db, model as mdl, dashboard, odds, health, coupon, value, clv, journal, kalendarz, notify, markets
 from .config import LEAGUES, UPCOMING_DAYS, iso
 from .sources import football_data, football_data_csv, schedules, cups, weather, injuries, propline
 
@@ -76,6 +76,13 @@ def fetch_all(con, now):
     odds_codes = [c for c in LEAGUES if LEAGUES[c]["source"] == "football-data.org" and c in football_data_csv.ODDS_DIV]
     for code in odds_codes:
         step(f"{code}: kursy (football-data.co.uk)", football_data_csv.fetch_odds, con, code, season)
+    # rożne, kartki, faule, strzały (markets.py) poprzedniego sezonu – raz, jako historia; bieżący sezon przychodzi
+    # razem z wynikami (ligi z CSV) i kursami (ligi z football-data.org)
+    for code in odds_codes + [c for c in csv_codes if c in football_data_csv.MAIN]:
+        if not con.execute("SELECT 1 FROM match_stats WHERE competition=? AND day < ? LIMIT 1",
+                           (code, f"{season}-07-01")).fetchone():
+            fn = football_data_csv.fetch_odds if code in odds_codes else football_data_csv.fetch_results
+            step(f"{code}: statystyki sezonu {season - 1}/{season - 2000:02d} (historia)", fn, con, code, season - 1)
     # kursy przed meczem; ligi z CSV z pełnym terminarzem nie czytały pliku najbliższej kolejki, więc też tutaj
     fixture_odds = odds_codes + [c for c in csv_codes if c not in only_next_round]
     if fixture_odds:
@@ -148,6 +155,29 @@ def predict_upcoming(con, model, now, blend_w=1.0):
     return len(rows)
 
 
+def stat_markets(con, now):
+    """Model sum rożnych, kartek, fauli i strzałów (markets.py): backtest + prognozy nadchodzących meczów."""
+    model, bt = markets.run(con, now)
+    ids = [r["id"] for r in con.execute("""SELECT id FROM matches WHERE status IN ('SCHEDULED','TIMED')
+                                           AND utc_date > ? AND utc_date < ?""",
+                                        (iso(now), iso(now + timedelta(days=UPCOMING_DAYS))))]
+    pred = markets.predict_upcoming(con, model, now, ids) if ids else {}
+    summary = f"{len(pred)} prognoz; backtest: " + (", ".join(
+        f"{k} {v['n']} meczów, log-loss {v['model']:.4f} vs średnia ligi {v['base']:.4f}"
+        for k, v in ((bt or {}).get("markets") or {}).items()) or "brak meczów w oknie")
+    return _Summary({"pred": pred, "backtest": bt}, summary)
+
+
+class _Summary(dict):
+    """Wynik kroku z krótkim opisem do logu (step drukuje wynik, a słownik prognoz jest długi)."""
+    def __init__(self, data, text):
+        super().__init__(data)
+        self.text = text
+
+    def __str__(self):
+        return self.text
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--offline", action="store_true", help="bez pobierania danych")
@@ -167,6 +197,7 @@ def main():
     blend_w = blend_w.get("w", 1.0)
     print(f"  waga modelu w prognozie łączonej z kursami: {blend_w:.2f} (0 = same kursy, 1 = sam model)")
     step("prognozy", predict_upcoming, con, model, now, blend_w)
+    stat = step("rożne, kartki, faule, strzały (prognozy informacyjne)", stat_markets, con, now)
     step("typy value (zapis przed meczem)", value.track, con, now)
     step("wirtualny dziennik (zapis przed meczem)", journal.track, con, now)
     # kupon dnia: najpierw rozliczenie poprzednich (wyniki już pobrane), potem nowy – raz dziennie, bez poprawek
@@ -181,7 +212,7 @@ def main():
         # po kontroli lig, bo alarm o problemach z danymi też idzie na telefon
         if step("powiadomienia (ntfy)", notify.send, con, now, problems) is None:
             warnings.append("Nie udało się wysłać powiadomienia na telefon (spróbuję w następnej aktualizacji)")
-    step("dashboard", dashboard.build, con, model, bt, now, problems, coupon_bt, warnings)
+    step("dashboard", dashboard.build, con, model, bt, now, problems, coupon_bt, warnings, stat)
     if fetched == 0:
         sys.exit("Nie udało się pobrać żadnej ligi – sprawdź FOOTBALL_DATA_TOKEN i log powyżej.")
 
