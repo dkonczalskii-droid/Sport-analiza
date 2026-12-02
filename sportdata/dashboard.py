@@ -187,6 +187,8 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
                "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "hist": hist, "backtest": backtest, "live": live,
                "model": {"version": version(), "mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_edge_gross": VALUE_EDGE_GROSS, "tax": TAX, "value_odds": VALUE_ODDS,
                          "blend_w": (backtest or {}).get("blend", {}) and backtest["blend"]["w"]}}
+    # drużyny z kalendarzem .ics (kalendarz.build w tym samym przebiegu) → przycisk 📅 na stronie drużyny
+    payload["cal"] = sorted(int(f.stem) for f in (DOCS_DIR / "kalendarz").glob("*.ics") if f.stem.isdigit())
     DOCS_DIR.mkdir(exist_ok=True)
     template = (DOCS_DIR.parent / "sportdata" / "dashboard_template.html").read_text(encoding="utf-8")
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")

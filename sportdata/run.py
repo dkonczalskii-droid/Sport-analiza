@@ -5,7 +5,7 @@ import argparse
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
-from . import db, model as mdl, dashboard, odds, health, coupon, value, clv, journal
+from . import db, model as mdl, dashboard, odds, health, coupon, value, clv, journal, kalendarz, notify
 from .config import LEAGUES, UPCOMING_DAYS, iso
 from .sources import football_data, football_data_csv, schedules, cups, weather, injuries, propline
 
@@ -173,10 +173,14 @@ def main():
     step("rozliczenie kuponów", coupon.settle, con, now)
     step("kupon dnia", coupon.make_today, con, model, now, odds.by_match(con), ((bt or {}).get("ou") or {}).get("w", 0.0))
     coupon_bt = step("backtest kuponu", coupon.backtest, played, now, 52)
+    step("kalendarze meczów (.ics)", kalendarz.build, con, now)
     problems = warnings = None
     if not args.offline:
         problems, warnings = health.check(con, FAILED, now, current_season(now))
         step("kontrola lig", health.report, problems, warnings)
+        # po kontroli lig, bo alarm o problemach z danymi też idzie na telefon
+        if step("powiadomienia (ntfy)", notify.send, con, now, problems) is None:
+            warnings.append("Nie udało się wysłać powiadomienia na telefon (spróbuję w następnej aktualizacji)")
     step("dashboard", dashboard.build, con, model, bt, now, problems, coupon_bt, warnings)
     if fetched == 0:
         sys.exit("Nie udało się pobrać żadnej ligi – sprawdź FOOTBALL_DATA_TOKEN i log powyżej.")

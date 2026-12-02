@@ -10,7 +10,7 @@ from datetime import timedelta
 from .config import LEAGUES, ROOT, iso
 
 PROBLEMS_FILE = ROOT / "problems.txt"
-OPTIONAL = ("pogoda", "geolokalizacja", "kontuzje", "stadiony", "kursy")   # awaria = ostrzeżenie, nie błąd
+OPTIONAL = ("pogoda", "geolokalizacja", "kontuzje", "stadiony", "kursy", "kalendarz", "powiadomienia")   # awaria = ostrzeżenie, nie błąd
 STALE_DAYS = 5   # mecz bez wyniku tyle dni po terminie = wyniki nie spływają (CSV ma do 3 dni opóźnienia)
 
 
