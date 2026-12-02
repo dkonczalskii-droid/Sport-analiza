@@ -18,10 +18,11 @@ from .config import MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, 
 # Podbij MODEL_VERSION przy świadomej zmianie modelu i dopisz opis w MODEL_NOTES. Dodatkowo do wersji
 # doklejany jest skrót kodu modelu i jego parametrów – zmiana bez podbicia też da nową wersję, więc
 # prognozy z różnych wersji nigdy się nie pomieszają.
-MODEL_VERSION = "2026.12.2"
+MODEL_VERSION = "2026.12.3"
 MODEL_NOTES = {
     "2026.12.1": "Poisson atak/obrona, μ i H osobno dla lig, prognoza łączona z kursami (waga z backtestu)",
     "2026.12.2": "Marża zdejmowana z kursów metodą potęgową zamiast proporcjonalnej (mniej zawyżeni outsiderzy)",
+    "2026.12.3": "Value liczone po podatku 12% (próg +2% po podatku zamiast +10% przed); przy meczu status „BRAK ZAKŁADU” z powodem",
 }
 
 
@@ -165,7 +166,12 @@ def score_probs(probs, result):
     return ll, brier
 
 
-VALUE_EDGE = 0.10   # value = prognoza daje co najmniej 10% oczekiwanego zysku przy kursie odniesienia
+TAX = 0.12          # polski podatek od gier: 12% od stawki, czyli wygrana = 0,88 × kurs
+# Value = oczekiwany zysk PO PODATKU co najmniej VALUE_EDGE: prognoza × kurs × 0,88 − 1 ≥ 2%. Przed podatkiem to
+# przewaga ok. +16% (VALUE_EDGE_GROSS). Do 2.12.2026 próg wynosił +10% przed podatkiem, czyli po podatku −3,2%:
+# taki „value” przegrywał nawet przy idealnej prognozie.
+VALUE_EDGE = 0.02
+VALUE_EDGE_GROSS = (1 + VALUE_EDGE) / (1 - TAX) - 1
 # Kurs odniesienia dla value: średni kurs rynku („avg”). Najlepszy kurs („Max”) to szczyt wielu, często zagranicznych
 # bukmacherów – value od niego wygląda w backteście świetnie, ale tego kursu zwykle nie da się zagrać w Polsce.
 VALUE_ODDS = "avg"
@@ -189,11 +195,12 @@ def fit_blend(rows):
     return min(BLEND_GRID, key=lambda w: sum(-math.log(max(blend(p, m, w)[r], 1e-12)) for p, m, r in rows))
 
 
-def value_bet(probs, odds, edge=VALUE_EDGE):
-    """Najlepszy zakład wg modelu: (indeks 0/1/2, oczekiwany zysk) albo None, gdy nic nie przekracza progu."""
+def value_bet(probs, odds, edge=VALUE_EDGE_GROSS, tax=0.0):
+    """Najlepszy zakład wg modelu: (indeks 0/1/2, oczekiwany zysk) albo None, gdy nic nie przekracza progu.
+    `tax` > 0 = zysk liczony po podatku od stawki (wygrana = (1 − tax) × kurs); backtest liczy bez podatku."""
     if not odds:
         return None
-    ev = [p * o - 1 for p, o in zip(probs, odds)]
+    ev = [p * o * (1 - tax) - 1 for p, o in zip(probs, odds)]
     i = max(range(3), key=lambda k: ev[k])
     return (i, ev[i]) if ev[i] >= edge else None
 
@@ -422,7 +429,7 @@ def _ou_report(rows):
     for p, m, odds, _, r in rows:
         ev = [p[i] * odds[i] - 1 for i in range(2)]
         i = 0 if ev[0] >= ev[1] else 1
-        if ev[i] >= VALUE_EDGE:
+        if ev[i] >= VALUE_EDGE_GROSS:
             k += 1
             profit += odds[i] - 1 if i == r else -1
     out["value_model_only"] = {"n": k, "profit": profit, "roi": profit / k if k else None}

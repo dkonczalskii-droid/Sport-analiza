@@ -257,6 +257,19 @@ def test_odds():
     # value i marża
     assert m_.value_bet([0.5, 0.3, 0.2], [2.4, 3.2, 4.0]) == (0, 0.19999999999999996)
     assert m_.value_bet([0.4, 0.3, 0.3], [2.4, 3.2, 3.0]) is None
+    # value po podatku 12%: +10% przed podatkiem to po podatku strata, więc to już nie value
+    assert m_.value_bet([0.5, 0.3, 0.2], [2.2, 3.2, 4.0], m_.VALUE_EDGE, m_.TAX) is None
+    assert m_.value_bet([0.5, 0.3, 0.2], [2.4, 3.2, 4.0], m_.VALUE_EDGE, m_.TAX)[0] == 0   # 0,5 × 2,4 × 0,88 = 1,056
+    from sportdata import value as value_mod, stats as stats_mod, journal as journal_mod
+    assert value_mod.status([0.5, 0.3, 0.2], None) == {"bet": False, "why": "brak_kursow"}
+    st_ = value_mod.status([0.5, 0.3, 0.2], [2.2, 3.2, 4.0])
+    assert st_["why"] == "za_mala" and st_["i"] == 0 and abs(st_["ev"] - (0.5 * 2.2 * 0.88 - 1)) < 1e-4
+    assert value_mod.status([0.5, 0.3, 0.2], [2.2, 3.2, 4.0], {"pick": 2, "ev": 0.05})["bet"]
+    # korekta Bonferroniego w werdykcie dziennika: 3 sposoby → z ≈ 2,39
+    assert abs(stats_mod.z_bonferroni(1) - 1.96) < 0.01 and abs(stats_mod.z_bonferroni(3) - 2.394) < 0.01
+    r_ = journal_mod._report([0.0] * 500, [0.0] * 500, [0.14 + 0.5 * (-1) ** k for k in range(500)], 250)
+    assert r_["clv_lo_adj"] < r_["clv_lo"]
+    assert journal_mod.verdict({**r_, "clv_lo": 0.2}) == journal_mod.verdict(r_)   # werdykt bierze przedział skorygowany
     assert abs(sum(m_.market_probs([1.9, 3.5, 4.2])) - 1) < 1e-12
     # backtest z rynkiem i wynikami per liga; model ze wspólną μ/H nadal działa
     now = datetime.now(timezone.utc)
@@ -290,6 +303,7 @@ def test_odds():
     html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     assert '"odds":[1.5,4.2,6.5]' in html and '"value_edge"' in html and '"warnings":["Krok' in html
     assert '"value":{"i":0' in html and '"max":2.4' in html
+    assert '"bet":{"bet":true' in html and '"why":"brak_kursow"' in html and '"value_edge_gross"' in html
     con.execute("UPDATE matches SET status='FINISHED', home_goals=2, away_goals=0 WHERE id=?", (up["id"],))
     sm = value.summary(con)
     assert sm["n"] == 1 and sm["hits"] == 1 and abs(sm["profit"] - 1.2) < 1e-9 and abs(sm["profit_max"] - 1.4) < 1e-9

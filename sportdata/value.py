@@ -1,12 +1,15 @@
-"""Typy value: zapis w chwili pojawienia się (przed meczem) i bilans „na żywo”.
+"""Typy value: zapis w chwili pojawienia się (przed meczem), bilans „na żywo” i status „BRAK ZAKŁADU”.
 
-Value = prognoza łączona × kurs odniesienia − 1 ≥ VALUE_EDGE. Kurs odniesienia to średni kurs rynku (VALUE_ODDS),
+Value = prognoza łączona × kurs odniesienia × 0,88 (podatek 12%) − 1 ≥ VALUE_EDGE (2%), czyli zysk po podatku. Kurs odniesienia to średni kurs rynku (VALUE_ODDS),
 a gdy go brak – kurs „pre” (też średnia rynku; Pinnacle tylko, gdy plik go ma). Raz zapisany typ się nie zmienia, nawet gdy kurs później spadnie:
-tak wygląda prawdziwa gra, a bilans nie jest poprawiany po fakcie."""
+tak wygląda prawdziwa gra, a bilans nie jest poprawiany po fakcie.
+
+Brak zakładu to prawidłowy wynik: `status` mówi przy każdym nadchodzącym meczu, dlaczego zakładu nie ma
+(brak kursów albo za mała przewaga po podatku)."""
 from datetime import timedelta
 from . import odds as odds_mod, stats
 from .config import UPCOMING_DAYS, iso
-from .model import value_bet, outcome, version
+from .model import value_bet, outcome, version, VALUE_EDGE, TAX
 
 
 def reference(o):
@@ -25,7 +28,7 @@ def track(con, now):
     for p in rows:
         o = book.get(p["match_id"]) or {}
         ref = reference(o)
-        v = value_bet([p["p_home"], p["p_draw"], p["p_away"]], ref)
+        v = value_bet([p["p_home"], p["p_draw"], p["p_away"]], ref, VALUE_EDGE, TAX)
         if not v:
             continue
         i = v[0]
@@ -36,6 +39,18 @@ def track(con, now):
         new += cur.rowcount
     con.commit()
     return f"{new} nowych typów value"
+
+
+def status(probs, ref, saved=None):
+    """Czy grać i dlaczego: {"bet": True/False, "why": kod, "ev": najlepszy zysk po podatku, "i": wynik}.
+    `saved` = typ zapisany wcześniej w value_bets (raz zapisany zostaje, nawet gdy kurs potem spadł)."""
+    if saved:
+        return {"bet": True, "why": "value", "i": saved["pick"], "ev": saved["ev"]}
+    if not ref or not probs:
+        return {"bet": False, "why": "brak_kursow"}
+    ev = [q * o * (1 - TAX) - 1 for q, o in zip(probs, ref)]
+    i = max(range(3), key=lambda k: ev[k])
+    return {"bet": False, "why": "za_mala", "i": i, "ev": round(ev[i], 4)}
 
 
 def summary(con, limit=20):

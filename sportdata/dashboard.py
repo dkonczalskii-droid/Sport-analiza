@@ -5,7 +5,7 @@ import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
 from . import odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats
-from .model import (outcome, score_probs, market_probs, market_probs2, version, VALUE_EDGE, VALUE_ODDS,
+from .model import (outcome, score_probs, market_probs, market_probs2, version, VALUE_EDGE, VALUE_EDGE_GROSS, TAX, VALUE_ODDS,
                     TRUST_GAP, FEW_MATCHES, MODEL_NOTES)
 
 
@@ -74,6 +74,9 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
         if v:
             d["value"] = {"i": v["pick"], "ev": v["ev"], "odds": round(v["odds"], 2),
                           "max": round(v["odds_max"], 2) if v["odds_max"] and v["odds_max"] > v["odds"] + 0.005 else None}
+        if "pred" in d and m["status"] in ("SCHEDULED", "TIMED"):   # „BRAK ZAKŁADU” z powodem albo typ value
+            d["bet"] = value_mod.status([d["pred"]["p_home"], d["pred"]["p_draw"], d["pred"]["p_away"]],
+                                        value_mod.reference(o), v)
         if o and o.get("ou_pre"):
             d["ou"] = {"odds": [round(x, 2) for x in o["ou_pre"]], "market": market_probs2(o["ou_pre"])[0]}
         # kiedy nie ufać samemu modelowi (progi sprawdzone w backteście, zob. zakładka Model)
@@ -182,7 +185,7 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
                "problems": problems or [], "warnings": warnings or [],
                "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "hist": hist, "backtest": backtest, "live": live,
-               "model": {"version": version(), "mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_odds": VALUE_ODDS,
+               "model": {"version": version(), "mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_edge_gross": VALUE_EDGE_GROSS, "tax": TAX, "value_odds": VALUE_ODDS,
                          "blend_w": (backtest or {}).get("blend", {}) and backtest["blend"]["w"]}}
     DOCS_DIR.mkdir(exist_ok=True)
     template = (DOCS_DIR.parent / "sportdata" / "dashboard_template.html").read_text(encoding="utf-8")

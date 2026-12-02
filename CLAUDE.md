@@ -67,7 +67,10 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   (`model.fit_blend`, siatka co 0,05). Na bazie z 1.12.2026: w = 0,05 – model prawie nic nie dodaje do kursów (średniej rynku)
   (log-loss: model 0,985, kursy pre 0,968, łączona 0,968). W `predictions` p_* = prognoza łączona, m_* = sam model.
 - Value (od 1.12.2026, `sportdata/value.py`) = prognoza łączona × **średni kurs rynku** (AvgH…, kolumny avg_* w `odds`,
-  `VALUE_ODDS = "avg"`; gdy brak – kurs „pre”) − 1 ≥ `VALUE_EDGE` (10%). Wcześniej liczone od najlepszego kursu (MaxH…,
+  `VALUE_ODDS = "avg"`; gdy brak – kurs „pre”) × 0,88 (podatek `TAX` 12%) − 1 ≥ `VALUE_EDGE` (2% po podatku, czyli ok. 16%
+  przed: `VALUE_EDGE_GROSS`; od 2.12.2026, wcześniej 10% przed podatkiem = −3,2% po). Przy każdym nadchodzącym meczu
+  `value.status` → `bet` w danych strony: „⛔ BRAK ZAKŁADU” z powodem (brak kursów / najlepsza przewaga po podatku).
+  Backtest value (`VALUE_EDGES`) liczy dalej bez podatku. Wcześniej liczone od najlepszego kursu (MaxH…,
   best_*), który w backteście dawał +44% przy 58 zakładach, ale to szczyt wielu, często zagranicznych bukmacherów –
   zwykle niedostępny w Polsce. Typ value zapisuje się raz, przed meczem, w tabeli `value_bets` (kurs średni i najlepszy
   z tej chwili) i się nie zmienia; zakładka Model pokazuje bilans na żywo. Backtest: `value` (Max) i `value_avg`.
@@ -77,7 +80,9 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 - Ostrzeżenia „kiedy nie ufać modelowi” (`TRUST_GAP` = 10 pp różnicy model–kursy pre, `FEW_MATCHES` = 10 meczów drużyny):
   backtest 1.12.2026 (916 meczów): przy różnicy ≥ 10 pp log-loss model 0,976 vs kursy 0,916 (217 meczów), przy zgodzie
   0,988 vs 0,984; mało danych 1,000 vs 0,989. Odrzucone w testach: Dixon-Coles (gałąź `dixon-coles`), inny half-life
-  i prior, Elo jako dodatek (zysk w granicach szumu).
+  i prior, Elo jako dodatek (zysk w granicach szumu). 2.12.2026 (raport „Laboratorium Przewagi”): dni odpoczynku
+  (z pucharami, 1189 meczów) i „szczęście” = gole − 0,3 × strzały celne (archiwum 48 tys., vs Pinnacle) – zysk
+  ≤ 0,0003 log-loss, nieistotny po korekcie na 4 testy, 0 meczów z przewagą ≥ 13,6% potrzebną po podatku.
 - Kupon dnia (`sportdata/coupon.py`, tabele `coupons` i `coupon_legs`, zakładka „Kupon”): raz dziennie (czas polski)
   `LEGS` = 3 typy o najwyższym prawdopodobieństwie z meczów do końca jutra, rynek 1X2 (prognoza łączona) albo O/U 2,5
   (rynek łączony z modelem wagą z backtestu O/U), p ≥ `MIN_PROB` 0,55, kurs ≥ `MIN_ODDS` 1,25, bez meczów z ⚠️.
@@ -101,7 +106,7 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   inaczej średnia) − 1 ≥ `EDGE` 2%, kurs < `MAX_ODDS` 5; „korekta” = średnia rynku z logit-korektą remisów/outsiderów
   (`KOREKTA`, dopasowane na archiwum football-data.co.uk 2019–26) × najlepszy kurs. Rozliczenie także po podatku 12% od
   stawki (wygrana = 0,88 × kurs), CLV wobec średniej na zamknięciu. Werdykt po `DECISION_N` = 500 typach: „tak” tylko,
-  gdy dolna granica CLV po podatku > 0. Na bazie 1.12.2026 (te same reguły na historii): shop 31 typów (CLV +11,9%),
+  gdy dolna granica CLV po podatku > 0; granica z korektą Bonferroniego na liczbę sposobów (`Z_VERDICT`, 3 → z = 2,39). Na bazie 1.12.2026 (te same reguły na historii): shop 31 typów (CLV +11,9%),
   korekta 174 typy (CLV +0,5%) – przy tym tempie 500 typów to lata (shop) / ok. rok (korekta).
 - Kursy polskich bukmacherów (`sources/propline.py`, tabela `pl_odds`, od 1.12.2026): PropLine, darmowy plan 1000 zapytań/dzień,
   sekret `PROPLINE_API_KEY` (bez niego krok pomijany). STS, Fortuna PL, Superbet PL, LV BET, Totalbet + Pinnacle, 1X2,

@@ -22,14 +22,13 @@ from datetime import timedelta
 from . import odds as odds_mod, stats
 from .sources import propline
 from .config import UPCOMING_DAYS, iso
-from .model import market_probs, outcome
-
-TAX = 0.12            # polski podatek od gier: 12% od stawki
+from .model import market_probs, outcome, TAX   # TAX = 0,12: polski podatek od gier, 12% od stawki
 EDGE = 0.02           # minimalna przewaga najlepszego kursu nad uczciwą ceną
 MAX_ODDS = 5.0        # wyżej (outsiderzy) „value” w archiwum było złudzeniem: ROI −41% przy kursach > 8
 DECISION_N = 500      # tyle rozliczonych typów przed decyzją o prawdziwych pieniądzach
 STRATEGIES = {"shop": "Najlepszy kurs vs uczciwa cena", "korekta": "Rynek + korekta × najlepszy kurs",
               "pl": "Polski bukmacher vs Pinnacle"}
+Z_VERDICT = stats.z_bonferroni(len(STRATEGIES))   # 3 sposoby → z = 2,39 zamiast 1,96
 # niższe ligi (osobna poprawka remisów/gości w korekcie)
 LOW_TIER = {"ELC", "D2", "I2", "SP2", "F2", "E2", "E3"}
 # logit-korekta szans średniej rynku (proporcjonalnie bez marży): z_k = a_k + b_k·ln p_k + c_k·niższa_liga, softmax.
@@ -118,17 +117,22 @@ def _settle(pick, odd, hg, ag, closing, fair=None):
 def _report(gross, after_tax, clvs, hits):
     n = len(gross)
     c = stats.mean_ci(clvs) if clvs else None
+    # do werdyktu: przedział skorygowany na liczbę sposobów typowania testowanych naraz (Bonferroni)
+    adj = stats.mean_ci(clvs, Z_VERDICT) if clvs else None
     return {"n": n, "hits": hits, "gross": stats.bets(gross), "net": stats.bets(after_tax),
             "clv": c and c["mean"], "clv_lo": c and c["lo"], "clv_hi": c and c["hi"], "clv_n": len(clvs),
+            "clv_lo_adj": adj and adj["lo"],
             # CLV po podatku: ten sam kurs pomniejszony o 12% (wymaga przewagi brutto ok. +13,6%, by wyjść na zero)
             "clv_net": c and (1 + c["mean"]) * (1 - TAX) - 1}
 
 
 def verdict(r):
-    """Werdykt po DECISION_N typach: tylko CLV po podatku z całym przedziałem powyżej zera daje „tak”."""
+    """Werdykt po DECISION_N typach: tylko CLV po podatku z całym przedziałem powyżej zera daje „tak”.
+    Przedział jest szerszy niż 95% (korekta Bonferroniego na len(STRATEGIES) sposobów), bo testujemy kilka sposobów
+    naraz i bez korekty któryś łatwo „wygrałby” przypadkiem."""
     if r["n"] < DECISION_N:
         return "wait"
-    lo = r["clv_lo"]
+    lo = r.get("clv_lo_adj", r["clv_lo"])
     return "go" if lo is not None and (1 + lo) * (1 - TAX) - 1 > 0 else "stop"
 
 
@@ -161,7 +165,7 @@ def summary(con, limit=15):
         recent.append({"date": r["utc_date"], "comp": r["competition"], "home": r["home_id"], "away": r["away_id"],
                        "s": r["strategy"], "book": r["src"] if r["strategy"] == "pl" else None, "pick": r["pick"], "prob": r["prob"], "odds": r["odds"], "ev": r["ev"],
                        "res": res, "score": f"{r['hg']}:{r['ag']}" if done else None})
-    out = {"target": DECISION_N, "tax": TAX, "edge": EDGE, "max_odds": MAX_ODDS, "names": STRATEGIES, "by": {},
+    out = {"target": DECISION_N, "tax": TAX, "z_verdict": round(Z_VERDICT, 2), "edge": EDGE, "max_odds": MAX_ODDS, "names": STRATEGIES, "by": {},
            "recent": recent[::-1][:limit], "pl_scan": scan(plb),
            "pl_books": propline.PL_BOOKS}
     for s in STRATEGIES:

@@ -8,6 +8,14 @@ import math
 Z95 = 1.96
 
 
+def z_bonferroni(k, alpha=0.05):
+    """z dla przedziału dwustronnego przy k testach naraz (korekta Bonferroniego: alfa / k na każdy test).
+    k = 1 → 1,96; k = 3 → 2,39. Bez korekty przy 3 sposobach typowania szansa, że któryś „przejdzie” przez
+    przypadek, to ok. 14% zamiast 5%."""
+    from statistics import NormalDist
+    return NormalDist().inv_cdf(1 - alpha / (2 * max(1, k)))
+
+
 def mean_ci(values, z=Z95):
     """Średnia i przedział ufności 95% (przybliżenie normalne; przy n < 2 bez przedziału)."""
     n = len(values)
