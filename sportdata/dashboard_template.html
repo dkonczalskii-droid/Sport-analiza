@@ -97,6 +97,7 @@ header, .chips, .offline { max-width: 1280px; margin-left: auto; margin-right: a
 .inj { margin-top: 8px; font-size: 12px; color: var(--muted); }
 .inj summary { cursor: pointer; }
 .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--chip); }
+.tag.live { background: var(--bad); color: #fff; font-weight: 600; }
 .odds { display: flex; gap: 6px; margin-top: 8px; }
 .odds span { flex: 1; text-align: center; font-size: 12px; padding: 4px 0; border-radius: 8px; background: var(--chip); color: var(--muted); }
 .odds b { color: var(--text); }
@@ -266,11 +267,12 @@ function upcoming() {
 
 function upCard(m) {
     const p = m.pred, w = m.wx;
-    const live = m.status === "IN_PLAY" || m.status === "PAUSED";
+    const live = m.status === "IN_PLAY" || m.status === "PAUSED", L = liveOf(m);
     const inj = (m.inj_home?.length || 0) + (m.inj_away?.length || 0);
     return `<div class="card">
       <div class="row"><div class="teams">${tm(m.home)}${tm(m.away)}</div>
-        <div class="meta">${live ? '<span class="tag">LIVE</span>' : time(m.date)}<br>${esc(leagueName(m.comp))}</div></div>
+        ${L ? `<div><div class="score">${L.hs}</div><div class="score">${L.as}</div></div>` : ""}
+        <div class="meta">${L ? liveTag(L) : live ? '<span class="tag">LIVE</span>' : time(m.date)}<br>${esc(leagueName(m.comp))}</div></div>
       ${p ? bar(p) + `<div class="stats">
         <span>xG <b>${p.exp_home.toFixed(2)} – ${p.exp_away.toFixed(2)}</b></span>
         <span>Wynik <b>${esc(p.top_score)}</b></span>
@@ -319,7 +321,9 @@ function today() {
   } else if (!S.fav.length) {
     h += `<div class="note">Dotknij nazwy drużyny, żeby zobaczyć jej stronę i dodać ją do ulubionych ⭐. Ulubione pokażą się tutaj.</div>`;
   }
-  const live = up.filter(m => m.status === "IN_PLAY" || m.status === "PAUSED").length, val = up.filter(m => m.value).length;
+  const nowLive = up.filter(m => liveOf(m)?.state === "in"), ended = up.filter(m => liveOf(m)?.state === "post");
+  const pre = up.filter(m => !nowLive.includes(m) && !ended.includes(m));
+  const live = nowLive.length || up.filter(m => m.status === "IN_PLAY" || m.status === "PAUSED").length, val = up.filter(m => m.value).length;
   if (!up.length && !done.length) {
     const first = filt(D.upcoming)[0];
     if (!first) return h + `<div class="empty">Dziś nie ma meczów</div>`;
@@ -327,10 +331,99 @@ function today() {
     return h + `<div class="day">Dziś nie ma meczów. Najbliższe:</div>` + byDay(filt(D.upcoming).filter(m => key(m.date) === d), upCard);
   }
   h += `<div class="note">Dziś: <b>${up.length + done.length}</b> ${plural(up.length + done.length)}${live ? `, <b>${live}</b> na żywo` : ""}${done.length ? `, <b>${done.length}</b> zakończonych` : ""}${val ? `, <b>${val}</b> z typem value` : ""}.</div>`;
-  if (up.length) h += `<div class="day">Przed nami</div><div class="grid">${up.map(upCard).join("")}</div>`;
-  if (done.length) h += `<div class="day">Zakończone</div><div class="grid">${done.map(resCard).join("")}</div>`;
+  h += liveNote();
+  const other = liveOther();
+  if (nowLive.length || other.length) h += `<div class="day">🔴 Na żywo</div><div class="grid">${nowLive.map(upCard).join("")}${other.map(liveCard).join("")}</div>`;
+  if (pre.length) h += `<div class="day">Przed nami</div><div class="grid">${pre.map(upCard).join("")}</div>`;
+  if (done.length || ended.length) h += `<div class="day">Zakończone</div><div class="grid">${ended.map(upCard).join("")}${done.map(resCard).join("")}</div>`;
   return h;
 }
+
+// Wyniki na żywo z ESPN (nieoficjalne API, bez klucza, odpowiada każdej stronie – CORS „*”). Pobierane w przeglądarce
+// co minutę, tylko gdy aplikacja jest na ekranie i któryś mecz z naszych lig trwa albo zaczyna się za ≤ 10 min.
+// Ekstraklasy ESPN nie ma. Gdy ESPN przestanie odpowiadać, aplikacja działa dalej jak wcześniej (wyniki 2× dziennie).
+const ESPN = { PL: "eng.1", PD: "esp.1", SA: "ita.1", BL1: "ger.1", FL1: "fra.1", DED: "ned.1", PPL: "por.1", ELC: "eng.2",
+  CL: "uefa.champions", D2: "ger.2", T1: "tur.1", EL: "uefa.europa", ECL: "uefa.europa.conf" };
+const LIVE = { by: {}, other: [], at: 0, err: false, on: false, timer: 0, sig: "" };
+const LIVE_STOP = new Set(["fc", "cf", "afc", "sc", "ac", "as", "ss", "sv", "vfl", "vfb", "tsg", "fk", "sk", "bk", "cd", "ud", "rc",
+  "rcd", "club", "de", "da", "do", "the", "og", "calcio", "1", "04", "05", "1846", "1899", "1900", "1909"]);
+const words = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+  .replace(/[^a-z0-9]+/g, " ").split(" ").filter(w => w && !LIVE_STOP.has(w));
+// słowa wspólne dla wielu klubów liczą się tylko po ¼ (np. „City”: Hull City ≠ Coventry City)
+const LIVE_GENERIC = new Set(["city", "united", "utd", "town", "man", "real", "county", "athletic", "albion", "rovers",
+  "sporting", "inter", "saint", "st", "borussia", "olympique", "racing", "stade", "dynamo", "fortuna"]);
+// podobieństwo nazw: wspólne słowa (≥ 3 litery) albo wspólny początek 4 liter („Wolves” ~ „Wolverhampton”)
+function nameScore(ours, theirs) {
+  const A = words(ours), B = theirs.flatMap(words);
+  return A.filter(a => B.some(b => a === b ? a.length >= 3 : a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4)))
+    .reduce((s, a) => s + (LIVE_GENERIC.has(a) ? 0.25 : 1), 0);
+}
+const liveOf = m => LIVE.by[m.id];
+const liveTag = L => `<span class="tag ${L.state === "in" ? "live" : ""}">${esc(L.state === "post" ? "KONIEC" : L.clock)}</span>`;
+function liveWindow() {   // ligi z meczami: start za ≤ 10 min albo ≤ 3 h temu
+  const now = Date.now();
+  return [...new Set(D.upcoming.filter(m => {
+    const t = new Date(m.date) - now;
+    return ESPN[m.comp] && t < 10 * 60e3 && t > -180 * 60e3;
+  }).map(m => m.comp))];
+}
+function parseEspn(comp, j) {
+  return (j.events || []).map(e => {
+    const c = e.competitions?.[0] || {}, side = k => (c.competitors || []).find(x => x.homeAway === k) || {};
+    const h = side("home"), a = side("away"), st = e.status || {}, ty = st.type || {};
+    const names = t => [t?.displayName, t?.shortDisplayName, t?.name, t?.location].filter(Boolean);
+    return { comp, date: e.date, state: ty.state, hs: h.score ?? "", as: a.score ?? "",
+      clock: ty.name === "STATUS_HALFTIME" ? "przerwa" : ty.state === "in" ? (st.displayClock || "LIVE") : ty.shortDetail || "",
+      home: names(h.team), away: names(a.team) };
+  });
+}
+async function pollLive() {
+  clearTimeout(LIVE.timer);
+  const comps = document.hidden || !navigator.onLine ? [] : liveWindow();
+  LIVE.on = comps.length > 0;
+  if (LIVE.on) {
+    const got = await Promise.allSettled(comps.map(c =>
+      fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${ESPN[c]}/scoreboard`, { cache: "no-store" })
+        .then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => parseEspn(c, j))));
+    LIVE.err = got.every(g => g.status === "rejected");
+    if (!LIVE.err) {
+      const evs = got.flatMap(g => g.status === "fulfilled" ? g.value : []).filter(e => e.state === "in" || e.state === "post");
+      const by = {}, used = new Set();
+      for (const m of D.upcoming) {
+        if (!ESPN[m.comp]) continue;
+        let best = null, bs = 0;
+        for (const e of evs) {
+          if (e.comp !== m.comp || used.has(e)) continue;
+          const dt = Math.abs(new Date(e.date) - new Date(m.date)) / 60e3;
+          const sh = nameScore(T(m.home).name, e.home), sa = nameScore(T(m.away).name, e.away);
+          // ten sam start (±30 min) i jedna drużyna pasuje, albo start ±90 min (np. inna strefa w pliku) i pasują obie
+          const ok = dt <= 30 ? sh + sa >= 1 : dt <= 90 && sh >= 1 && sa >= 1;
+          if (ok && sh + sa > bs) { best = e; bs = sh + sa; }
+        }
+        if (best) { by[m.id] = best; used.add(best); }
+      }
+      LIVE.by = by;
+      LIVE.other = evs.filter(e => e.state === "in" && !used.has(e));   // trwające mecze, których nie ma w naszych danych
+      LIVE.at = Date.now();
+    }
+    const sig = JSON.stringify([LIVE.err, LIVE.by, LIVE.other]);
+    // odśwież widok tylko, gdy coś się zmieniło i nie jest otwarta strona drużyny / wyszukiwarka
+    if (sig !== LIVE.sig && S.team == null && !S.search && (S.tab === "today" || S.tab === "upcoming")) render();
+    LIVE.sig = sig;
+  }
+  LIVE.timer = setTimeout(pollLive, LIVE.on ? 60e3 : 5 * 60e3);
+}
+function liveNote() {
+  if (!LIVE.on) return "";
+  if (LIVE.err) return `<div class="note">🔴 Wyniki na żywo chwilowo niedostępne (ESPN nie odpowiada). Pokazuję dane z ostatniej aktualizacji.</div>`;
+  const t = LIVE.at ? new Date(LIVE.at).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }) : "…";
+  return `<div class="note">🔴 Wyniki na żywo z ESPN, odświeżane co minutę (ostatnio ${t}). Bez Ekstraklasy.</div>`;
+}
+const liveOther = () => LIVE.other.filter(e => S.league === "ALL" || e.comp === S.league);
+const liveCard = e => `<div class="card"><div class="row"><div class="teams"><div class="team"><span>${esc(e.home[1] || e.home[0])}</span></div>
+  <div class="team"><span>${esc(e.away[1] || e.away[0])}</span></div></div>
+  <div><div class="score">${esc(e.hs)}</div><div class="score">${esc(e.as)}</div></div>
+  <div class="meta">${liveTag(e)}<br>${esc(leagueName(e.comp))}</div></div></div>`;
 
 // subskrypcja kalendarza meczów drużyny w Kalendarzu iPhone'a (webcal:// = „Subskrybuj”, plik odświeża się sam)
 const calUrl = id => "webcal://" + location.host + location.pathname.replace(/[^/]*$/, "") + "kalendarz/" + id + ".ics";
@@ -759,8 +852,9 @@ let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) hiddenAt = Date.now();
   else if (hiddenAt && Date.now() - hiddenAt > 30 * 60 * 1000 && navigator.onLine) location.reload();
+  else if (D) pollLive();   // wróciłeś do aplikacji: od razu świeże wyniki na żywo
 });
-if (!D) document.body.innerHTML = '<p class="empty">Brak danych – uruchom aktualizację.</p>'; else render();
+if (!D) document.body.innerHTML = '<p class="empty">Brak danych – uruchom aktualizację.</p>'; else { render(); pollLive(); }
 </script>
 </body>
 </html>

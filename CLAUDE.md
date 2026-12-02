@@ -25,7 +25,7 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 - Pełny terminarz dla lig z CSV (`sources/schedules.py`, pole `terminarz` w leagues.json): OpenLigaDB (bl2, ODbL)
   i Fixture Download (super-lig, scottish-premiership …). Nazwy klubów dopasowywane do nazw z CSV (`match_names`,
   ręczne wyjątki w `ALIASES`), id meczu jak w CSV. Ekstraklasa nie ma darmowego, legalnego źródła pełnego terminarza
-  (open-matchday bierze ją ze Soccerway – odrzucone). ESPN site API zwracało 400.
+  (open-matchday bierze ją ze Soccerway – odrzucone). ESPN nie ma Ekstraklasy (pol.1 → 400/„League not found”).
 - Puchary z OpenLigaDB (`sources/cups.py`, `"source": "openligadb"`, `"openligadb": "uel{sezon}"`/`"uecl{sezon}"`):
   niemieckie nazwy („Juventus Turin”) dopasowywane do drużyn z lig krajowych (słowa nazwy/skrótu ⊆ nazwa OL,
   remis = brak; wyjątki w `cups.ALIASES`, np. „Sparta Prag” ≠ Sparta Rotterdam). Na 1.12.2026: 19/36 (EL), 11/36 (ECL).
@@ -38,6 +38,12 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   Aplikacja pokazuje wiek danych i żółty pasek, gdy mają ponad 18 h.
 - **Lista lig: `data/leagues.json`** (lista `ligi`, pole `source`; `mozliwe_ligi` = gotowe wpisy do skopiowania).
   Właściciel edytuje ją sam na github.com, więc `config.load_leagues` zgłasza błędy po polsku.
+- Wyniki na żywo (od 2.12.2026, tylko w przeglądarce, `ESPN`/`pollLive` w `dashboard_template.html`): nieoficjalne
+  ESPN site API (`site.api.espn.com/apis/site/v2/sports/soccer/<slug>/scoreboard`, bez klucza, CORS „*”), co 60 s, tylko
+  gdy aplikacja jest na ekranie i mecz z naszych lig zaczyna się za ≤ 10 min albo zaczął ≤ 3 h temu. 13 rozgrywek, bez
+  Ekstraklasy. Dopasowanie do naszych meczów: ta sama liga, start ±30 min + nazwy (`nameScore`, słowa typu „City” po ¼),
+  przy ±90 min muszą pasować obie drużyny; niedopasowane trwające mecze → osobne karty z nazwami ESPN. Nic nie trafia do bazy.
+  Brak licencji – gdy ESPN przestanie odpowiadać, aplikacja pokazuje notkę i działa jak wcześniej.
 - Open-Meteo: pogoda w godzinie meczu (bez klucza).
 - Nominatim/OSM: współrzędne stadionów (1 zapytanie/s, wynik zapisywany w `teams`); ręczne poprawki w `data/venues.json`.
 - API-Football: kontuzje (opcjonalnie).
