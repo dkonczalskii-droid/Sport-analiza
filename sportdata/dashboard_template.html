@@ -314,12 +314,16 @@ function today() {
   return h;
 }
 
+// subskrypcja kalendarza meczów drużyny w Kalendarzu iPhone'a (webcal:// = „Subskrybuj”, plik odświeża się sam)
+const calUrl = id => "webcal://" + location.host + location.pathname.replace(/[^/]*$/, "") + "kalendarz/" + id + ".ics";
+
 // strona drużyny: pozycja, siła, forma, ostatnie i najbliższe mecze, ulubione
 function teamView(id) {
   const t = T(id), fav = isFav(id);
   let h = `<div class="card"><div class="team-head">${t.crest ? `<img src="${esc(t.crest)}" alt="">` : ""}<div style="flex:1;min-width:0"><h2>${esc(t.name)}</h2></div></div>
-    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-back="1">‹ Wróć</button>
-    <button class="btn ${fav ? "on" : ""}" data-fav="${id}">${fav ? "★ W ulubionych" : "☆ Dodaj do ulubionych"}</button></div></div>`;
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><button class="btn" data-back="1">‹ Wróć</button>
+    <button class="btn ${fav ? "on" : ""}" data-fav="${id}">${fav ? "★ W ulubionych" : "☆ Dodaj do ulubionych"}</button>
+    ${(D.cal || []).includes(Number(id)) ? `<a class="btn" style="text-decoration:none" href="${calUrl(id)}">📅 Kalendarz</a>` : ""}</div></div>`;
   for (const [c, L] of Object.entries(D.leagues)) {
     const i = L.table.findIndex(r => r.team === id), r = L.ratings.find(r => r.team === id);
     if (i < 0 && !r) continue;

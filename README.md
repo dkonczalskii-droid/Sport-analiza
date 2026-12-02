@@ -85,6 +85,31 @@ Gdy coś jest nie tak:
 - na górze aplikacji pojawia się czerwone ostrzeżenie z listą problemów,
 - przebieg w **Actions** kończy się na czerwono na ostatnim kroku „Kontrola lig”, a GitHub wysyła maila. Dane i strona są wtedy już zaktualizowane, więc pozostałe ligi działają normalnie.
 
+## Powiadomienia na telefon (opcjonalnie)
+
+Rano (ok. 6:17) przychodzi podsumowanie dnia: mecze ulubionych drużyn z prognozą, kupon dnia i najpewniejsze typy.
+Wieczorem (ok. 23:43) wyniki ulubionych i rozliczenie kuponu, a przy problemach z danymi od razu alarm.
+Działa przez darmową aplikację **ntfy** (bez konta). Każde powiadomienie przychodzi najwyżej raz.
+
+1. Zainstaluj **ntfy** z App Store.
+2. W aplikacji stuknij **+**, wpisz nazwę tematu (długą i losową, np. `sa-` i kilkanaście przypadkowych liter i cyfr) i **Subscribe**.
+   Nazwa działa jak hasło: kto ją zna, może czytać powiadomienia.
+3. Otwórz <https://github.com/dkonczalskii-droid/Sport-analiza/settings/secrets/actions/new>.
+   Nazwa: `NTFY_TOPIC`, wartość: ta sama nazwa tematu. **Add secret**.
+4. Ulubione drużyny wpisz w <https://github.com/dkonczalskii-droid/Sport-analiza/edit/main/data/ulubione.json>,
+   np. `"druzyny": ["Arsenal", "Legia"]`, i **Commit changes**. Gwiazdki ⭐ w aplikacji działają tylko na telefonie,
+   dlatego powiadomienia biorą listę z tego pliku. Bez ulubionych rano przychodzi samo podsumowanie dnia.
+
+Bez sekretu `NTFY_TOPIC` ten krok jest pomijany.
+
+## Kalendarz meczów
+
+Na stronie drużyny (dotknij nazwy klubu) jest przycisk **📅 Kalendarz** → **Subskrybuj**. Mecze tej drużyny pojawią się
+w Kalendarzu iPhone'a z prognozą w opisie, a po meczu z wynikiem; kalendarz odświeża się sam.
+Wszystkie ulubione drużyny z `data/ulubione.json` w jednym kalendarzu:
+`webcal://dkonczalskii-droid.github.io/Sport-analiza/kalendarz/ulubione.ics` (otwórz ten adres w Safari).
+Kalendarz usuniesz w **Ustawienia → Kalendarz → Konta → Subskrybowane kalendarze**.
+
 ## Kontuzje (opcjonalnie)
 
 football-data.org nie podaje kontuzji, dlatego służy do tego API-Football (<https://www.api-football.com>).
