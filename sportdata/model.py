@@ -272,6 +272,7 @@ def backtest(matches, end_date, weeks=12, league_prior="default", clv_weeks=CLV_
     trust = {k: {"n": 0, "model": 0.0, "market": 0.0} for k in ("zgodne", "rozbiezne", "malo_danych")}
     per_league = {}
     calib = {"model": [], "market": []}   # (prognoza, czy się sprawdziło) dla każdego z wyników 1/X/2
+    drift_rows = []   # (tydzień od końca, model, rynek pre, wynik) – czy model ostatnio się psuje (drift)
     kw = {} if league_prior == "default" else {"league_prior": league_prior}
 
     def add(s, pr, r):
@@ -317,6 +318,7 @@ def backtest(matches, end_date, weeks=12, league_prior="default", clv_weeks=CLV_
             pre = market_probs(m.get("odds_pre"))
             if pre:
                 calib["market"] += [(q, k == r) for k, q in enumerate(pre)]
+                drift_rows.append((w, probs, pre, r))
                 pairs.append((probs, pre, m.get("odds_best") or m["odds_pre"], mp, r,
                               m.get("odds_avg") or m["odds_pre"]))
                 if m.get("odds"):
@@ -349,6 +351,7 @@ def backtest(matches, end_date, weeks=12, league_prior="default", clv_weeks=CLV_
            "blend": _blend_report(pairs, fmt, add, acc) if pairs else None,
            "ou": _ou_report(ou_pairs) if ou_pairs else None,
            "calibration": {k: calibration(v) for k, v in calib.items() if v},
+           "drift": drift(drift_rows),
            "trust": {k: {"n": t["n"], "model": t["model"] / t["n"], "market": t["market"] / t["n"]}
                      for k, t in trust.items() if t["n"]},
            "leagues": {}}
@@ -361,6 +364,40 @@ def backtest(matches, end_date, weeks=12, league_prior="default", clv_weeks=CLV_
             row["market"] = fmt(lg["market"], lg["n_m"])
             row["model_m"] = fmt(lg["model_m"], lg["n_m"])
         out["leagues"][c] = row
+    return out
+
+
+DRIFT_WEEKS = 4   # „ostatnio” = tyle ostatnich tygodni backtestu; porównanie z wcześniejszymi tygodniami
+
+
+def drift(rows, recent_weeks=DRIFT_WEEKS):
+    """Alarm, gdy model ostatnio wyraźnie się pogorszył. Dwa testy na ostatnich `recent_weeks` tygodniach:
+    - „gorszy”: przewaga rynku (log-loss model − kursy pre) wzrosła względem wcześniejszych tygodni, a przedział 95%
+      zmiany jest cały powyżej zera,
+    - „zbyt_pewny” / „zbyt_ostrozny”: faworyt modelu wygrywał rzadziej / częściej, niż model dawał mu szans,
+      poza przedziałem 95% (Wilson).
+    Zwraca liczby do wyświetlenia i listę alarmów (pusta = wszystko w normie)."""
+    recent = [x for x in rows if x[0] <= recent_weeks]
+    early = [x for x in rows if x[0] > recent_weeks]
+    if len(recent) < 30 or len(early) < 30:
+        return None
+    d = lambda xs: [score_probs(p, r)[0] - score_probs(q, r)[0] for _, p, q, r in xs]
+    a, b = d(recent), d(early)
+    ma, mb = sum(a) / len(a), sum(b) / len(b)
+    var = lambda xs, m: sum((x - m) ** 2 for x in xs) / (len(xs) - 1)
+    se = math.sqrt(var(a, ma) / len(a) + var(b, mb) / len(b))
+    out = {"weeks": recent_weeks, "n": len(recent), "n_early": len(early), "diff": ma, "diff_early": mb,
+           "delta": ma - mb, "lo": ma - mb - stats_mod.Z95 * se, "hi": ma - mb + stats_mod.Z95 * se, "alerts": []}
+    if out["lo"] > 0:
+        out["alerts"].append("gorszy")
+    fav = [(max(p), max(range(3), key=lambda k: p[k]) == r) for _, p, _, r in recent]
+    hits = sum(h for _, h in fav)
+    ci = stats_mod.wilson(hits, len(fav))
+    out.update(fav_p=sum(p for p, _ in fav) / len(fav), fav_hit=hits / len(fav), fav_ci=[ci["lo"], ci["hi"]])
+    if out["fav_p"] > ci["hi"]:
+        out["alerts"].append("zbyt_pewny")
+    elif out["fav_p"] < ci["lo"]:
+        out["alerts"].append("zbyt_ostrozny")
     return out
 
 

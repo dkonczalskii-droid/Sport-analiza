@@ -4,7 +4,7 @@ import re
 import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
-from . import odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats
+from . import season as season_mod, odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats
 from .model import (outcome, score_probs, market_probs, market_probs2, version, VALUE_EDGE, VALUE_EDGE_GROSS, TAX, VALUE_ODDS,
                     TRUST_GAP, FEW_MATCHES, MODEL_NOTES)
 
@@ -46,6 +46,24 @@ def _standings(matches, teams):
     for r in rows:
         r["form"] = "".join(r["form"][-5:])
     return rows
+
+
+def drift_warnings(d):
+    """Teksty alarmów z model.drift (puste, gdy wszystko w normie)."""
+    if not d:
+        return []
+    pc = lambda x: f"{x * 100:.0f}%"
+    out = []
+    if "gorszy" in d["alerts"]:
+        out.append(f"Model w ostatnich {d['weeks']} tygodniach wyraźnie gorszy niż wcześniej (względem kursów log-loss "
+                   f"+{d['delta']:.3f} na mecz) – prognozy traktuj ostrożnie")
+    if "zbyt_pewny" in d["alerts"]:
+        out.append(f"Prognozy z ostatnich {d['weeks']} tygodni są zbyt pewne: faworyt modelu wygrał w {pc(d['fav_hit'])} "
+                   f"meczów, a model dawał mu średnio {pc(d['fav_p'])}")
+    if "zbyt_ostrozny" in d["alerts"]:
+        out.append(f"Prognozy z ostatnich {d['weeks']} tygodni są zbyt ostrożne: faworyt modelu wygrał w "
+                   f"{pc(d['fav_hit'])} meczów, a model dawał mu średnio {pc(d['fav_p'])}")
+    return out
 
 
 def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=None):
@@ -175,13 +193,19 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
         if lg["source"] == "football-data.co.uk" and not lg.get("terminarz"):
             note = (f"{lg['name']}: terminarz obejmuje tylko najbliższą kolejkę. Pojawia się we wtorki (mecze w tygodniu) "
                     "i w piątki (weekend), a wyniki 1–3 dni po meczu.")
+        cup = code == "CL" or lg.get("puchar")
         leagues[code] = {
             "name": lg["name"], "season": season, "mu": mu, "home_adv": home_adv, "note": note,
-            "table": [] if code == "CL" or lg.get("puchar") else _standings(ms, teams),
+            "table": [] if cup else _standings(ms, teams),
+            "sim": None if cup else season_mod.simulate(model, code, ms, [dict(r) for r in con.execute(
+                """SELECT * FROM matches WHERE competition=? AND season=? AND status IN ('SCHEDULED','TIMED','POSTPONED')""",
+                (code, season))]),
             "ratings": sorted(({"team": t, **ratings[t]} for t in ids if t in ratings),
                               key=lambda r: r["xg_against"] - r["xg_for"]),
         }
 
+    # alarm „model się psuje” (model.drift): żółty pasek w aplikacji obok innych ostrzeżeń
+    warnings = list(warnings or []) + drift_warnings((backtest or {}).get("drift"))
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
                "problems": problems or [], "warnings": warnings or [],
                "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "hist": hist, "backtest": backtest, "live": live,

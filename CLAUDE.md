@@ -130,6 +130,15 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   nadpisywane); tabela `model_versions` = od kiedy do kiedy dana wersja liczyła prognozy.
 - Przedziały ufności 95% i maks. drawdown (`sportdata/stats.py`): trafność (Wilson), różnica log-loss model − rynek,
   ROI value i kuponów (przybliżenie normalne), drawdown = największy spadek bilansu od szczytu.
+- Symulacja sezonu (`sportdata/season.py`, od 2.12.2026): reszta sezonu każdej ligi (bez pucharów) losowana `SIMS` = 5000
+  razy z rozkładu wyników modelu (`expected_goals`), stałe ziarno `SEED`. Brakujące mecze terminarza (np. Ekstraklasa
+  z CSV) dokładane jako „każdy z każdym u siebie i na wyjeździe”. Wynik w `leagues[kod].sim`: średnie punkty, szansa na
+  1. miejsce, czołówkę (`TOP`: 4, zaplecza 2 = awans) i spadek (`RELEGATION`: 3 lub 2, bez baraży i meczów
+  bezpośrednich). Zakładka Tabele, rozwijana karta 🎲 pod tabelą. Siła drużyn traktowana jako znana → szanse nieco zbyt pewne.
+- Alarm „model się psuje” (`model.drift`, od 2.12.2026): na backteście ostatnie `DRIFT_WEEKS` = 4 tygodnie vs wcześniejsze.
+  „gorszy” = przewaga kursów pre nad modelem (log-loss) wzrosła, przedział 95% zmiany cały > 0; „zbyt_pewny”/„zbyt_ostrozny”
+  = średnia szansa faworyta modelu poza przedziałem 95% (Wilson) jego wygranych. Alarm → żółty pasek (`warnings`,
+  `dashboard.drift_warnings`) + karta w zakładce Model. Na bazie 2.12.2026: w normie (zmiana −0,001, 95%: −0,027…+0,026).
 - Pure Python, bez numpy.
 - Prognozy zapisywane **przed** meczem (tabela `predictions`) → uczciwa ocena „na żywo”.
 - Backtest kroczący (12 tygodni) vs stałe częstości 1X2.

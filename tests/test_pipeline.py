@@ -567,6 +567,32 @@ def test_propline():
     print("✓ PropLine: kursy polskich bukmacherów i typ „pl”")
 
 
+def test_season_and_drift():
+    from sportdata import season, model as m_, dashboard
+
+    class Fake:   # drużyna 1 dużo silniejsza od reszty
+        def expected_goals(self, h, a, comp=None):
+            return (3.0, 0.3) if h == 1 else (0.3, 3.0) if a == 1 else (1.3, 1.1)
+    fin = [{"home_id": 1, "away_id": 2, "home_goals": 2, "away_goals": 0},
+           {"home_id": 3, "away_id": 4, "home_goals": 1, "away_goals": 1}]
+    pend = [{"home_id": 2, "away_id": 1}]
+    rest = season.remaining_fixtures(fin, pend, [1, 2, 3, 4])
+    assert len(rest) == 12 - 2 and (2, 1) in rest and (1, 2) not in rest   # pełne „każdy z każdym” minus rozegrane
+    sim = season.simulate(Fake(), "PL", fin, pend, sims=500)
+    top = sim["teams"][0]
+    assert top["team"] == 1 and top["first"] > 0.9 and sim["left"] == 10 and sim["rel"] == 3
+    assert all(abs(sum(r[k] for r in sim["teams"]) - n) < 1e-9 for k, n in (("first", 1), ("top", 4), ("rel", 3)))
+    assert season.simulate(Fake(), "PL", fin, pend, sims=500) == sim            # stałe ziarno: te same liczby
+    # alarm „model się psuje”: ostatnio model dużo gorszy od rynku i zbyt pewny faworyta
+    good = [(8, [0.5, 0.3, 0.2], [0.5, 0.3, 0.2], 0 if k % 2 else 1 + (k // 2) % 2) for k in range(90)]
+    bad = [(2, [0.9, 0.05, 0.05], [0.4, 0.3, 0.3], 1 + k % 2) for k in range(60)]
+    d = m_.drift(good + bad)
+    assert "gorszy" in d["alerts"] and "zbyt_pewny" in d["alerts"] and len(dashboard.drift_warnings(d)) == 2
+    calm = m_.drift(good + [(2, p, q, r) for _, p, q, r in good])
+    assert calm["alerts"] == [] and dashboard.drift_warnings(calm) == [] and m_.drift(good[:10]) is None
+    print("✓ symulacja sezonu i alarm kalibracji")
+
+
 def test_kalendarz_i_powiadomienia():
     """Kalendarze .ics drużyn i ulubionych, poranne/wieczorne powiadomienia i alarm – każde najwyżej raz."""
     from datetime import timedelta
@@ -652,5 +678,6 @@ if __name__ == "__main__":
     test_stats_clv_versions()
     test_journal()
     test_propline()
+    test_season_and_drift()
     test_kalendarz_i_powiadomienia()
     print("OK")
