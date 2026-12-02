@@ -553,6 +553,80 @@ def test_propline():
     print("✓ PropLine: kursy polskich bukmacherów i typ „pl”")
 
 
+def test_kalendarz_i_powiadomienia():
+    """Kalendarze .ics drużyn i ulubionych, poranne/wieczorne powiadomienia i alarm – każde najwyżej raz."""
+    from datetime import timedelta
+    from sportdata import kalendarz, notify, ulubione, coupon
+    con = db.connect(Path(tempfile.mkdtemp()) / "notify.db")
+    fill(con)
+    now = datetime.now(timezone.utc)
+    played = run.finished_matches(con)
+    mod = mdl.PoissonModel().fit(played, now)
+    run.predict_upcoming(con, mod, now)
+    # ulubione z pliku: słowa wpisu ⊆ nazwa, bez wielkości liter; zły plik = czytelny błąd
+    fav_file = Path(tempfile.mkdtemp()) / "ulubione.json"
+    fav_file.write_text('{"druzyny": ["pl team 3", "Nie Ma Takiej"]}', encoding="utf-8")
+    assert ulubione.team_ids(con, fav_file) == {103}
+    fav_file.write_text('{"druzyny": "Arsenal"}', encoding="utf-8")
+    try:
+        ulubione.team_ids(con, fav_file)
+        raise AssertionError("powinien być błąd")
+    except ValueError as e:
+        assert "listą" in str(e)
+    assert ulubione.words("Łódzki KS Ruch") == {"lodzki", "ks", "ruch"}
+    # kalendarze: plik na drużynę, poprawne ICS (CRLF, zawijanie ≤ 75 bajtów), prognoza w opisie
+    out = Path(tempfile.mkdtemp()) / "kalendarz"
+    orig = ulubione.FILE
+    ulubione.FILE = fav_file
+    fav_file.write_text('{"druzyny": ["PL Team 3"]}', encoding="utf-8")
+    try:
+        print("kalendarze:", kalendarz.build(con, now, out))
+    finally:
+        ulubione.FILE = orig
+    text = (out / "103.ics").read_bytes().decode("utf-8")
+    assert text.startswith("BEGIN:VCALENDAR\r\n") and text.rstrip().endswith("END:VCALENDAR")
+    assert "Prognoza: 1 " in text and "UID:mecz-" in text and "PL Team 3" in text
+    assert all(len(l.encode("utf-8")) <= 75 for l in text.split("\r\n"))
+    assert text.count("BEGIN:VEVENT") == (out / "ulubione.ics").read_text(encoding="utf-8").count("BEGIN:VEVENT")
+    assert kalendarz._esc("a,b;c\nd") == "a\\,b\\;c\\nd"
+    # powiadomienia: bez tematu nic się nie dzieje
+    assert "pominięte" in notify.send(con, now, topic="")
+    sent = []
+    fake = lambda topic, title, body, prio, tags: sent.append((title, body, prio))
+    # mecz ulubionej drużyny dziś o 19:00 czasu polskiego, rano 6:17
+    loc = now.astimezone(coupon.PL_TZ)
+    morning = loc.replace(hour=6, minute=17, second=0, microsecond=0).astimezone(timezone.utc)
+    kick = loc.replace(hour=19, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    mid = con.execute("SELECT id FROM matches WHERE status='TIMED' AND (home_id=103 OR away_id=103) ORDER BY utc_date").fetchone()[0]
+    con.execute("UPDATE matches SET utc_date=? WHERE id=?", (kick.strftime("%Y-%m-%dT%H:%M:%SZ"), mid))
+    run.predict_upcoming(con, mod, morning)
+    ulubione.FILE = fav_file
+    try:
+        out1 = notify.send(con, morning, ["POL: brak meczów"], topic="t", sender=fake)
+        assert "2" in out1 and len(sent) == 2, out1
+        assert sent[0][2] == 4 and "POL" in sent[0][1]                    # alarm, wysoki priorytet
+        assert "Ulubione dziś" in sent[1][1] and "19:00" in sent[1][1] and "1 " in sent[1][1]
+        # drugi przebieg tego samego ranka: nic nowego (ten sam problem też nie)
+        assert "nic nowego" in notify.send(con, morning + timedelta(hours=1), ["POL: brak meczów"], topic="t", sender=fake)
+        # wieczorem: wynik ulubionych z oceną typu
+        con.execute("UPDATE matches SET status='FINISHED', home_goals=2, away_goals=0 WHERE id=?", (mid,))
+        evening = loc.replace(hour=23, minute=43, second=0, microsecond=0).astimezone(timezone.utc)
+        notify.send(con, evening, [], topic="t", sender=fake)
+        assert "Wyniki ulubionych" in sent[-1][1] and "2:0" in sent[-1][1] and "typ" in sent[-1][1]
+        # nieudana wysyłka nie jest zapisana → ponowienie w następnym przebiegu
+        def broken(*a):
+            raise OSError("brak sieci")
+        con.execute("DELETE FROM notifications WHERE kind='wieczor'")
+        try:
+            notify.send(con, evening, [], topic="t", sender=broken)
+        except OSError:
+            pass
+        assert not con.execute("SELECT 1 FROM notifications WHERE kind='wieczor'").fetchone()
+    finally:
+        ulubione.FILE = orig
+    print("✓ kalendarze .ics i powiadomienia ntfy")
+
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
@@ -564,4 +638,5 @@ if __name__ == "__main__":
     test_stats_clv_versions()
     test_journal()
     test_propline()
+    test_kalendarz_i_powiadomienia()
     print("OK")

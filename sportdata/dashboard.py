@@ -181,7 +181,8 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
 
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
                "problems": problems or [], "warnings": warnings or [],
-               "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "hist": hist, "backtest": backtest, "live": live,
+               "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "hist": hist,
+               "cal": sorted(int(f.stem) for f in (DOCS_DIR / "kalendarz").glob("*.ics") if f.stem.isdigit()), "backtest": backtest, "live": live,
                "model": {"version": version(), "mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_odds": VALUE_ODDS,
                          "blend_w": (backtest or {}).get("blend", {}) and backtest["blend"]["w"]}}
     DOCS_DIR.mkdir(exist_ok=True)

@@ -14,7 +14,7 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   generowany jest tylko `docs/index.html`. Workflow publikuje cały katalog `docs/`. Źródło ikony: `docs/icons/icon.svg`.
   Przy zmianie listy plików w `sw.js` podbij `VERSION`.
 - Sekrety w GitHub Actions: `FOOTBALL_DATA_TOKEN` (wymagany), `APIFOOTBALL_KEY` (opcjonalny, kontuzje – nieustawiony),
-  `PROPLINE_API_KEY` (opcjonalny, kursy polskich bukmacherów do dziennika).
+  `PROPLINE_API_KEY` (opcjonalny, kursy polskich bukmacherów do dziennika), `NTFY_TOPIC` (opcjonalny, powiadomienia).
 
 ## Źródła danych
 - football-data.org v4: wyniki i terminarz, darmowy plan, limit 10 zapytań/min (w kodzie 6,5 s odstępu).
@@ -110,6 +110,15 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   (nadpisywany; regulamin PropLine zabrania publikowania zbiorów, a gałąź `data` jest publiczna). Dziennik: sposób „pl” =
   najlepszy kurs PL × szansa Pinnacle bez marży − 1 ≥ `EDGE`; CLV wobec ostatniego odczytu Pinnacle (2 przebiegi
   dziennie, więc przybliżenie zamknięcia). `journal.scan` = jak często najlepszy kurs PL bije uczciwą cenę (brutto i po podatku).
+- Powiadomienia (`sportdata/notify.py`, od 2.12.2026): ntfy.sh, sekret `NTFY_TOPIC` (bez niego pomijane), API JSON
+  (polskie znaki w tytule). Rano (przebieg przed 12:00 PL) podsumowanie: ulubione dziś z prognozą, kupon, najpewniejsze;
+  wieczorem (od 18:00) wyniki ulubionych i rozliczenie kuponu; alarm o problemach z kontroli lig (priorytet 4).
+  Każde najwyżej raz dziennie (tabela `notifications`, klucz dzień + rodzaj; problemy po skrócie treści), nieudana
+  wysyłka nie jest zapisywana → ponowienie. Ulubione po stronie serwera: `data/ulubione.json` (`sportdata/ulubione.py`,
+  słowa wpisu ⊆ słowa nazwy/skrótu/TLA, bez polskich znaków), bo gwiazdki w aplikacji są tylko w localStorage.
+- Kalendarze .ics (`sportdata/kalendarz.py`, od 2.12.2026): `docs/kalendarz/<id>.ics` dla każdej drużyny z meczami
+  od 60 dni wstecz (ok. 270 plików, 2,6 MB) + `ulubione.ics`; generowane w każdym przebiegu (nie w git), przycisk
+  📅 na stronie drużyny (`webcal://`, lista `cal` w danych strony). UID = `mecz-<id>`, wynik w tytule po meczu.
 - Wersje modelu: `model.MODEL_VERSION` (podbijać ręcznie przy zmianie modelu, opis w `MODEL_NOTES`) + skrót kodu
   model.py/value.py i parametrów (`model.version()`). Zapisywana w `predictions.model_version`, `value_bets`,
   `coupon_legs`. Każda nowa prognoza (inna wersja/liczby/kurs) dopisywana do `prediction_log` (nic nie jest
