@@ -74,6 +74,14 @@ CREATE TABLE IF NOT EXISTS value_bets (
     prob REAL, odds REAL, odds_max REAL, ev REAL,  -- prognoza, kurs średni (odniesienie), najlepszy kurs, przewaga
     model_version TEXT
 );
+-- Wirtualny dziennik typów (bez pieniędzy, sportdata/journal.py): typ zapisany raz, przed meczem
+CREATE TABLE IF NOT EXISTS journal (
+    match_id INTEGER, strategy TEXT,         -- sposób typowania: shop / korekta
+    created_at TEXT, pick INTEGER,           -- 0/1/2 = 1/X/2
+    prob REAL, odds REAL, ev REAL,           -- uczciwa szansa, najlepszy kurs z tej chwili, przewaga
+    src TEXT,                                -- skąd uczciwa cena: PS = Pinnacle, Avg = średnia rynku
+    PRIMARY KEY (match_id, strategy)
+);
 -- Nazwy drużyn z football-data.co.uk dla lig z football-data.org (do kursów z terminarza)
 CREATE TABLE IF NOT EXISTS team_alias (
     competition TEXT, name TEXT, team_id INTEGER,

@@ -468,6 +468,26 @@ def test_stats_clv_versions():
     assert set(live) >= {"value", "coupon", "lean", "waiting"}
 
 
+def test_journal():
+    from sportdata import journal as j
+    p = j.corrected([2.0, 3.4, 4.0], "PL")
+    assert abs(sum(p) - 1) < 1e-12 and j.corrected(None, "PL") is None
+    assert abs(j.net(2.0) - 1.76) < 1e-12
+    # najlepszy kurs wyraźnie ponad rynkiem → typ „shop”; kurs ≥ MAX_ODDS nie jest typowany
+    o = {"pre": [2.0, 3.4, 4.0], "avg": [2.0, 3.4, 4.0], "best": [2.3, 3.5, 4.1], "src": "Avg"}
+    pk = j.picks(o, "PL")
+    assert pk["shop"][0] == 0 and pk["shop"][2] == 2.3 and pk["shop"][3] >= j.EDGE
+    assert j.picks({"pre": [1.3, 5.5, 9.0], "best": [1.31, 5.6, 12.0]}, "PL").get("shop", (None,))[0] != 2
+    assert j.picks({"pre": [2.0, 3.4, 4.0]}, "PL") == {}
+    # rozliczenie: wygrana po podatku = 0,88 × kurs − 1
+    g, nt, clv, won = j._settle(0, 2.3, 2, 1, [2.1, 3.4, 3.8])
+    assert won and abs(g - 1.3) < 1e-12 and abs(nt - (2.3 * 0.88 - 1)) < 1e-12 and clv is not None
+    assert j._settle(0, 2.3, 0, 1, None)[:3] == (-1.0, -1.0, None)
+    r = j._report([1.3, -1.0], [1.024, -1.0], [0.05, 0.01], 1)
+    assert r["n"] == 2 and j.verdict(r) == "wait"
+    print("✓ dziennik wirtualny")
+
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
@@ -477,4 +497,5 @@ if __name__ == "__main__":
     test_cups_and_health()
     test_coupon()
     test_stats_clv_versions()
+    test_journal()
     print("OK")
