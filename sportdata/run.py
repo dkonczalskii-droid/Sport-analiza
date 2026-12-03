@@ -112,10 +112,12 @@ def finished_matches(con):
 
 def predict_upcoming(con, model, now, blend_w=1.0):
     """Prognozy na najbliższe dni. Gdy mecz ma kursy przed meczem, prognoza = model połączony z rynkiem
-    (waga modelu `blend_w` dobrana w backteście); bez kursów – sam model.
+    (waga modelu `blend_w` dobrana w backteście); bez kursów – sam model. Rynek = świeży Pinnacle z PropLine,
+    gdy jest (`model.market_for`), inaczej średnia „pre”; źródło w predictions.mkt_src.
     `predictions` trzyma ostatnią prognozę sprzed startu (rozegranych meczów nie ruszamy), a każda nowa prognoza
     (inna wersja modelu, inne liczby albo kurs) jest dopisywana do `prediction_log` – historia się nie gubi."""
     book = odds.by_match(con)
+    pl = propline.latest(con)
     horizon = iso(now + timedelta(days=UPCOMING_DAYS))
     rows = con.execute("""SELECT id, competition, home_id, away_id FROM matches
                           WHERE status IN ('SCHEDULED','TIMED') AND utc_date > ? AND utc_date < ?""",
@@ -127,17 +129,17 @@ def predict_upcoming(con, model, now, blend_w=1.0):
         p = model.predict(r["home_id"], r["away_id"], r["competition"])
         raw = [p["p_home"], p["p_draw"], p["p_away"]]
         pre = (book.get(r["id"]) or {}).get("pre")
-        market = mdl.market_probs(pre)
+        market, src = mdl.market_for(pre, pl.get(r["id"]), now)
         final = mdl.blend(raw, market, blend_w)
         w = blend_w if market else 1.0
-        taken = pre if market else (None, None, None)
+        taken = pre if pre and mdl.market_probs(pre) else (None, None, None)   # kurs do gry/CLV: średnia „pre”
         # nadpisujemy tylko przed meczem → w bazie zostaje ostatnia prognoza sprzed startu
         con.execute("""INSERT OR REPLACE INTO predictions (match_id, p_home, p_draw, p_away, exp_home, exp_away,
                            p_over25, p_btts, top_score, created_at, m_home, m_draw, m_away, blend_w,
-                           model_version, odds_h, odds_d, odds_a)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                           model_version, odds_h, odds_d, odds_a, mkt_src)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (r["id"], *final, p["exp_home"], p["exp_away"], p["p_over25"], p["p_btts"], p["top_score"],
-                     stamp, *raw, w, ver, *taken))
+                     stamp, *raw, w, ver, *taken, src))
         last = con.execute("""SELECT model_version, p_home, p_draw, p_away, m_home, odds_h, odds_d, odds_a
                               FROM prediction_log WHERE match_id=? ORDER BY created_at DESC LIMIT 1""",
                            (r["id"],)).fetchone()

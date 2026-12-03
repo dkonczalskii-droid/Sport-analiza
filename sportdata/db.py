@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS predictions (
     m_home REAL, m_draw REAL, m_away REAL,   -- sam model; p_* = prognoza łączona z kursami (gdy były)
     blend_w REAL,                            -- waga modelu w prognozie łączonej (1 = bez kursów)
     model_version TEXT,                      -- wersja modelu (model.version()); NULL = sprzed wersjonowania
-    odds_h REAL, odds_d REAL, odds_a REAL    -- kurs „pre” (średnia rynku) z chwili prognozy – do CLV
+    odds_h REAL, odds_d REAL, odds_a REAL,   -- kurs „pre” (średnia rynku) z chwili prognozy – do CLV
+    mkt_src TEXT                             -- skąd rynek w prognozie łączonej: pinnacle / avg / NULL (sam model)
 );
 -- Historia prognoz: każda NOWA prognoza (inna wersja modelu albo inne liczby) dopisywana, nigdy nadpisywana.
 -- `predictions` trzyma ostatnią prognozę sprzed startu, a tu zostaje cały ślad, łącznie ze starszymi wersjami.
@@ -120,16 +121,16 @@ def connect(path=DB_PATH):
     # baza z gałęzi "data" bywa starsza od kodu: dopisujemy brakujące kolumny
     migrate(con, (("odds", ("best_h", "best_d", "best_a", "avg_h", "avg_d", "avg_a", "ou_pre_o", "ou_pre_u", "ou_best_o",
                             "ou_best_u", "ou_cl_o", "ou_cl_u")),
-                  ("predictions", ("m_home", "m_draw", "m_away", "blend_w", "model_version", "odds_h", "odds_d", "odds_a")),
+                  ("predictions", ("m_home", "m_draw", "m_away", "blend_w", "model_version", "odds_h", "odds_d", "odds_a", "mkt_src")),
                   ("value_bets", ("model_version",))))
     return con
 
 
-TEXT_COLS = {"model_version"}
+TEXT_COLS = {"model_version", "mkt_src"}
 
 
 def migrate(con, spec):
-    """Dopisuje brakujące kolumny [(tabela, (kolumny…))]; model_version jest tekstem, reszta liczbami."""
+    """Dopisuje brakujące kolumny [(tabela, (kolumny…))]; model_version i mkt_src są tekstem, reszta liczbami."""
     for table, new in spec:
         cols = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
         for c in new:

@@ -237,7 +237,7 @@ function smDone(m) {
   }).join("")}</div>`;
 }
 function modelNote(p) {
-  return p && p.model ? `<span>sam model <b>${p.model.map(pct).join(" / ")}</b></span>` : "";
+  return p && p.model ? `<span>sam model <b>${p.model.map(pct).join(" / ")}</b>${p.src === "pinnacle" ? " · rynek: Pinnacle (świeży)" : p.src === "avg" ? " · rynek: średnia kursów" : ""}</span>` : "";
 }
 
 function byDay(list, render) {

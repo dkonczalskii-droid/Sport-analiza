@@ -293,6 +293,25 @@ def test_odds():
     pr = q("SELECT * FROM predictions WHERE match_id=?", up["id"])[0]
     assert pr["blend_w"] == 0.3 and pr["m_home"] != pr["p_home"]   # mecz z kursami: prognoza łączona
     assert q("SELECT COUNT(*) FROM predictions WHERE blend_w=1")[0][0] > 0     # bez kursów: sam model
+    assert pr["mkt_src"] == "avg" and q("SELECT COUNT(*) FROM predictions WHERE blend_w=1 AND mkt_src IS NOT NULL")[0][0] == 0
+    # świeży Pinnacle z PropLine (≤ 36 h) zastępuje średnią „pre” w prognozie łączonej; stary odczyt – nie
+    from datetime import timedelta as td
+    fair = [0.2, 0.3, 0.5]
+    assert m_.market_for([2.2, 3.4, 3.1], {"fair": fair, "updated_at": now.isoformat()}, now) == (fair, "pinnacle")
+    old_pl = {"fair": fair, "updated_at": (now - td(hours=40)).isoformat()}
+    mk, src = m_.market_for([2.2, 3.4, 3.1], old_pl, now)
+    assert src == "avg" and mk == m_.market_probs([2.2, 3.4, 3.1]) and m_.market_for(None, None, now) == (None, None)
+    con.execute("""INSERT INTO pl_odds (match_id, first_seen, updated_at, kickoff, n_books, pl_h, pl_d, pl_a,
+                       fair_h, fair_d, fair_a) VALUES (?,?,?,?,1,2,3,4,?,?,?)""",
+                (up["id"], now.isoformat(), (now - td(hours=2)).isoformat(), up["utc_date"], *fair))
+    run.predict_upcoming(con, mod, now, 0.3)
+    pr2 = q("SELECT * FROM predictions WHERE match_id=?", up["id"])[0]
+    assert pr2["mkt_src"] == "pinnacle" and pr2["odds_h"] == pr["odds_h"]   # kurs do CLV dalej średnia „pre”
+    exp = m_.blend([pr2["m_home"], pr2["m_draw"], pr2["m_away"]], fair, 0.3)
+    assert all(abs(a - b) < 1e-9 for a, b in zip(exp, [pr2["p_home"], pr2["p_draw"], pr2["p_away"]]))
+    con.execute("UPDATE pl_odds SET updated_at=? WHERE match_id=?", ((now - td(hours=40)).isoformat(), up["id"]))
+    run.predict_upcoming(con, mod, now, 0.3)
+    assert q("SELECT mkt_src FROM predictions WHERE match_id=?", up["id"])[0][0] == "avg"
     # typ value zapisany przed meczem po średnim kursie; drugi przebieg go nie zmienia ani nie dubluje
     from sportdata import dashboard, value
     assert value.track(con, now) == "1 nowych typów value"

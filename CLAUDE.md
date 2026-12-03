@@ -72,6 +72,16 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 - Prognoza łączona (od 1.12.2026): p ∝ p_model^w · p_rynek_pre^(1−w); w dobierane w każdym przebiegu na backteście
   (`model.fit_blend`, siatka co 0,05). Na bazie z 1.12.2026: w = 0,05 – model prawie nic nie dodaje do kursów (średniej rynku)
   (log-loss: model 0,985, kursy pre 0,968, łączona 0,968). W `predictions` p_* = prognoza łączona, m_* = sam model.
+  Rynek w prognozie łączonej (od 3.12.2026, `model.market_for`, wersja 2026.12.4): najświeższy odczyt Pinnacle bez marży
+  z PropLine (`pl_odds.fair_*`, nie starszy niż `PINNACLE_MAX_AGE_H` = 36 h), inaczej średnia „pre”; źródło w
+  `predictions.mkt_src` (pinnacle/avg/NULL), w aplikacji „rynek: Pinnacle (świeży)”. Powód: kursy bliżej meczu są lepsze
+  (backtest 3.12.2026, 1288 meczów: zamknięcie 0,9728 vs „pre” 0,9770, 95% −0,0082…−0,0003), a „pre” bywa sprzed kilku
+  dni lub go nie ma (na 3.12.2026: rynek miał 1 z 217 nadchodzących meczów, z Pinnacle 67). Kurs do value/CLV (`odds_*`)
+  i kupon dalej ze średniej „pre”. Historii PropLine brak → efekt oceniany na żywo po `mkt_src`.
+  Odrzucone 3.12.2026 (walk-forward 1684 mecze, parametry tylko z wcześniejszych tygodni): Dixon-Coles +0,0010 log-loss,
+  przesunięcie remisu +0,0014, temperatura +0,0025, forma dom/wyjazd +0,0007, forma 5 meczów +0,0028, mecze bezpośrednie
+  −0,0001, Elo +0,0016, half-life 60 dni +0,0002; na kursach rynku też nic. Remisy są skalibrowane (p(X) 23,5% vs 22,4%),
+  „0 typów X” wynika z typowania najbardziej prawdopodobnego wyniku (X prawie nigdy nie jest najwyższy, nawet u rynku).
 - Value (od 1.12.2026, `sportdata/value.py`) = prognoza łączona × **średni kurs rynku** (AvgH…, kolumny avg_* w `odds`,
   `VALUE_ODDS = "avg"`; gdy brak – kurs „pre”) × 0,88 (podatek `TAX` 12%) − 1 ≥ `VALUE_EDGE` (2% po podatku, czyli ok. 16%
   przed: `VALUE_EDGE_GROSS`; od 2.12.2026, wcześniej 10% przed podatkiem = −3,2% po). Przy każdym nadchodzącym meczu
