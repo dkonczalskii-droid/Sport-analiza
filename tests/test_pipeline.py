@@ -717,6 +717,48 @@ def test_markets():
     print("✓ rożne, kartki, faule, strzały")
 
 
+def test_finished_not_reverted():
+    """3.12.2026: football-data.org oddało rozegrane mecze jako TIMED bez wyniku – baza ma zachować wyniki,
+    a ręczne korekty przywracają wynik tylko meczom bez wyniku."""
+    from sportdata import config, korekty
+    from sportdata.sources import football_data as fd, cups
+    con = db.connect(Path(tempfile.mkdtemp()) / "revert.db")
+    team = lambda i: {"id": i, "name": f"T{i}", "shortName": f"T{i}", "tla": "T", "crest": None}
+    api = lambda status, hg, ag: {"matches": [{"id": 1, "utcDate": "2026-12-02T20:00:00Z", "status": status,
+        "matchday": 13, "stage": "REGULAR_SEASON", "season": {"startDate": "2026-08-01"},
+        "homeTeam": team(10), "awayTeam": team(11), "score": {"fullTime": {"home": hg, "away": ag},
+                                                          "halfTime": {"home": 1, "away": 0}}}]}
+    config.LEAGUES.setdefault("PL", {"country": "England"})
+    saved = fd.get_json, fd.FOOTBALL_DATA_TOKEN
+    fd.FOOTBALL_DATA_TOKEN = "x"
+    q = lambda: tuple(con.execute("SELECT status, home_goals, away_goals FROM matches WHERE id=1").fetchone())
+    try:
+        fd.get_json = lambda *a, **k: api("FINISHED", 2, 0)
+        fd.fetch_matches(con, "PL")
+        assert q() == ("FINISHED", 2, 0)
+        fd.get_json = lambda *a, **k: api("TIMED", None, None)          # błąd źródła
+        fd.fetch_matches(con, "PL")
+        assert q() == ("FINISHED", 2, 0), q()
+        fd.get_json = lambda *a, **k: api("FINISHED", 3, 0)             # poprawka wyniku nadal przechodzi
+        fd.fetch_matches(con, "PL")
+        assert q() == ("FINISHED", 3, 0), q()
+    finally:
+        fd.get_json, fd.FOOTBALL_DATA_TOKEN = saved
+    # korekty: mecz bez wyniku dostaje wynik z pliku, mecz z wynikiem zostaje bez zmian
+    con.execute("INSERT INTO matches (id, competition, season, utc_date, status, home_id, away_id) "
+                "VALUES (2, 'PL', 2026, '2026-12-02T19:30:00Z', 'TIMED', 10, 11)")
+    f = Path(tempfile.mkdtemp()) / "korekty.json"
+    f.write_text(json.dumps({"mecze": [{"id": 1, "mecz": "A", "wynik": "0:0"}, {"id": 2, "mecz": "B", "wynik": "2:1"}]}),
+                 encoding="utf-8")
+    assert korekty.apply(con, f) == "przywrócono 1: B"
+    assert q() == ("FINISHED", 3, 0)
+    assert tuple(con.execute("SELECT status, home_goals, away_goals FROM matches WHERE id=2").fetchone()) == ("FINISHED", 2, 1)
+    assert korekty.apply(con, f) == "nic do poprawy"
+    # plik w repo jest poprawny
+    assert korekty.apply(db.connect(Path(tempfile.mkdtemp()) / "k.db")) == "nic do poprawy"
+    print("✓ zakończone mecze nie wracają do „nierozegranych”, korekty wyników")
+
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
@@ -731,4 +773,5 @@ if __name__ == "__main__":
     test_season_and_drift()
     test_kalendarz_i_powiadomienia()
     test_markets()
+    test_finished_not_reverted()
     print("OK")

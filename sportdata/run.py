@@ -5,7 +5,7 @@ import argparse
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
-from . import db, model as mdl, dashboard, odds, health, coupon, value, clv, journal, kalendarz, notify, markets
+from . import db, korekty, model as mdl, dashboard, odds, health, coupon, value, clv, journal, kalendarz, notify, markets
 from .config import LEAGUES, UPCOMING_DAYS, iso
 from .sources import football_data, football_data_csv, schedules, cups, weather, injuries, propline
 
@@ -72,6 +72,8 @@ def fetch_all(con, now):
     for code, lg in LEAGUES.items():
         if lg["source"] == "openligadb":
             ok += step(f"{code}: sezon (OpenLigaDB)", cups.fetch_cup, con, code, season) is not None
+    # wyniki, które źródło zgubiło – ręcznie w data/korekty_wynikow.json (tylko mecze bez wyniku w bazie)
+    step("korekty wyników (data/korekty_wynikow.json)", korekty.apply, con)
     # kursy bukmacherów dla lig z football-data.org (ligi z CSV mają je razem z wynikami)
     odds_codes = [c for c in LEAGUES if LEAGUES[c]["source"] == "football-data.org" and c in football_data_csv.ODDS_DIV]
     for code in odds_codes:

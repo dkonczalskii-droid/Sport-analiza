@@ -34,6 +34,9 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   ostrzeżenie w aplikacji i czerwony ostatni krok workflow (mail), już po zapisie danych i publikacji strony.
   Kroki dodatkowe (`health.OPTIONAL`: pogoda, geolokalizacja, kontuzje, stadiony, kursy) to tylko żółte ostrzeżenie
   w aplikacji (`warnings` w danych strony), bez czerwonego przebiegu i maila.
+- Zakończony mecz (FINISHED) nie wraca do „nierozegranego”: wszystkie importy mają `WHERE matches.status != 'FINISHED' OR …`
+  (3.12.2026 football-data.org oddało 8 meczów PL z 2.12 jako TIMED bez wyniku). Wynik zgubiony przez źródło można
+  wpisać ręcznie w `data/korekty_wynikow.json` (`sportdata/korekty.py`, działa tylko dla meczów bez wyniku w bazie).
 - Workflow najpierw uruchamia `tests/test_pipeline.py`; gdy test nie przejdzie, nic się nie publikuje.
   Aplikacja pokazuje wiek danych i żółty pasek, gdy mają ponad 18 h.
 - **Lista lig: `data/leagues.json`** (lista `ligi`, pole `source`; `mozliwe_ligi` = gotowe wpisy do skopiowania).
