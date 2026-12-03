@@ -79,17 +79,26 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   z PropLine (`pl_odds.fair_*`, nie starszy niż `PINNACLE_MAX_AGE_H` = 36 h), inaczej średnia „pre”; źródło w
   `predictions.mkt_src` (pinnacle/avg/NULL), w aplikacji „rynek: Pinnacle (świeży)”. Powód: kursy bliżej meczu są lepsze
   (backtest 3.12.2026, 1288 meczów: zamknięcie 0,9728 vs „pre” 0,9770, 95% −0,0082…−0,0003), a „pre” bywa sprzed kilku
-  dni lub go nie ma (na 3.12.2026: rynek miał 1 z 217 nadchodzących meczów, z Pinnacle 67). Kurs do value/CLV (`odds_*`)
-  i kupon dalej ze średniej „pre”. Historii PropLine brak → efekt oceniany na żywo po `mkt_src`.
+  dni lub go nie ma (na 3.12.2026: rynek miał 1 z 217 nadchodzących meczów, z Pinnacle 67). Kurs do CLV (`odds_*`)
+  dalej ze średniej „pre”; value i kupon od 2026.12.5 – zob. niżej. Historii PropLine brak → efekt oceniany na żywo po `mkt_src`.
+  Backtest na archiwum (3.12.2026, 10 lig bez Ekstraklasy, VIII 2020 – I 2026, 19 821 meczów, walk-forward, w jak w produkcji;
+  archiwum z mirrora github.com/huhao930422-debug/football-odds-mirror, bo football-data.co.uk jest zablokowane w chmurze):
+  stara łączona (średnia pre) 0,9781, z Pinnacle PSH 0,9780, z Pinnacle zamknięcia 0,9752 (−0,0030, 95% −0,0040…−0,0019);
+  świeży Pinnacle ≤ 36 h leży między nimi. Mediana w = 0 – prognoza łączona ≈ sam Pinnacle.
   Odrzucone 3.12.2026 (walk-forward 1684 mecze, parametry tylko z wcześniejszych tygodni): Dixon-Coles +0,0010 log-loss,
   przesunięcie remisu +0,0014, temperatura +0,0025, forma dom/wyjazd +0,0007, forma 5 meczów +0,0028, mecze bezpośrednie
   −0,0001, Elo +0,0016, half-life 60 dni +0,0002; na kursach rynku też nic. Remisy są skalibrowane (p(X) 23,5% vs 22,4%),
   „0 typów X” wynika z typowania najbardziej prawdopodobnego wyniku (X prawie nigdy nie jest najwyższy, nawet u rynku).
-- Value (od 1.12.2026, `sportdata/value.py`) = prognoza łączona × **średni kurs rynku** (AvgH…, kolumny avg_* w `odds`,
-  `VALUE_ODDS = "avg"`; gdy brak – kurs „pre”) × 0,88 (podatek `TAX` 12%) − 1 ≥ `VALUE_EDGE` (2% po podatku, czyli ok. 16%
+- Value (od 1.12.2026, `sportdata/value.py`) = prognoza łączona × kurs odniesienia × 0,88 (podatek `TAX` 12%) − 1 ≥ `VALUE_EDGE` (2% po podatku, czyli ok. 16%
   przed: `VALUE_EDGE_GROSS`; od 2.12.2026, wcześniej 10% przed podatkiem = −3,2% po). Przy każdym nadchodzącym meczu
   `value.status` → `bet` w danych strony: „⛔ BRAK ZAKŁADU” z powodem (brak kursów / najlepsza przewaga po podatku).
-  Backtest value (`VALUE_EDGES`) liczy dalej bez podatku. Wcześniej liczone od najlepszego kursu (MaxH…,
+  **Kurs odniesienia od 2026.12.5 (3.12.2026)** = najlepszy kurs polskiego bukmachera z PropLine (`pl_odds.pl_*`, nazwa w
+  `value_bets.book`), odczyt ≤ `value.FRESH_MAX_AGE_H` = 36 h, i tylko gdy prognoza łączona ma świeży Pinnacle
+  (`predictions.mkt_src = 'pinnacle'`); inaczej „BRAK ZAKŁADU” (`brak_kursow` / `brak_pinnacle`). Wcześniej = średnia rynku
+  „pre” (avg_*): na archiwum prognoza ze świeżym Pinnacle × stara średnia dawała 523 „value” i +11% – złudzenie (kurs
+  sprzed kilku dni, rynek już się przesunął). Sam model (bez rynku) × kurs PL dawał na bazie 3.12.2026 18 „value” na
+  outsiderach (puchary bez kursów) – stąd warunek Pinnacle. Ekstraklasa i 2. Bundesliga (brak w PropLine) nie mają value.
+  Backtest value (`VALUE_EDGES`) liczy dalej bez podatku i na średniej „pre” (historii PropLine nie ma). Wcześniej liczone od najlepszego kursu (MaxH…,
   best_*), który w backteście dawał +44% przy 58 zakładach, ale to szczyt wielu, często zagranicznych bukmacherów –
   zwykle niedostępny w Polsce. Typ value zapisuje się raz, przed meczem, w tabeli `value_bets` (kurs średni i najlepszy
   z tej chwili) i się nie zmienia; zakładka Model pokazuje bilans na żywo. Backtest: `value` (Max) i `value_avg`.
@@ -103,12 +112,14 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   (z pucharami, 1189 meczów) i „szczęście” = gole − 0,3 × strzały celne (archiwum 48 tys., vs Pinnacle) – zysk
   ≤ 0,0003 log-loss, nieistotny po korekcie na 4 testy, 0 meczów z przewagą ≥ 13,6% potrzebną po podatku.
 - Kupon dnia (`sportdata/coupon.py`, tabele `coupons` i `coupon_legs`, zakładka „Kupon”): raz dziennie (czas polski)
-  `LEGS` = 3 typy o najwyższym prawdopodobieństwie z meczów do końca jutra, rynek 1X2 (prognoza łączona) albo O/U 2,5
-  (rynek łączony z modelem wagą z backtestu O/U), p ≥ `MIN_PROB` 0,55, kurs ≥ `MIN_ODDS` 1,25, bez meczów z ⚠️.
-  Kurs = „pre” (średnia rynku), nie najlepszy, bo kupon gra się u jednego bukmachera. Raz zapisany się nie zmienia;
+  `LEGS` = 3 typy o najwyższym prawdopodobieństwie z meczów do końca jutra, rynek 1X2 (prognoza łączona; O/U 2,5 wypadło
+  w 2026.12.5, bo PropLine pobieramy tylko dla 1X2), p ≥ `MIN_PROB` 0,55, kurs ≥ `MIN_ODDS` 1,25, bez meczów z ⚠️
+  (rozbieżność liczona wobec `model.market_for`: świeży Pinnacle albo średnia). Kurs = najlepszy świeży (≤ 36 h) kurs
+  polskiego bukmachera z PropLine, bukmacher w `coupon_legs.book` (typy mogą być u różnych bukmacherów); mecz bez
+  świeżego kursu PL nie trafia na kupon. Do 2026.12.4 kurs = „pre” (średnia rynku). Raz zapisany się nie zmienia;
   „none” (brak kuponu) jest ponawiany w kolejnym przebiegu. Rozliczenie w każdym przebiegu; mecz bez wyniku 3 dni po
-  terminie = zwrot (kurs 1). Kupon wymaga kursów sprzed meczu, a te są w plikach football-data.co.uk zwykle od wtorku
-  (mecze w tygodniu) i piątku (weekend), więc w inne dni kupon bywa pusty. Backtest 1.12.2026 (69 dni z kursami):
+  terminie = zwrot (kurs 1). Backtest kuponu (`coupon.backtest`) zostaje na średniej „pre”
+  z football-data.co.uk, tylko 1X2 (historii PropLine nie ma). Backtest 1.12.2026 (69 dni z kursami):
   26 trafionych przy 22,8 oczekiwanych, średni kurs 2,61, wynik −3,2 j. (−5% na kupon) – zgodnie z marżą, nie zysk.
 - Aplikacja (od 1.12.2026): zakładka „Dziś” (domyślna; ulubione drużyny, dzisiejsze mecze), strona drużyny po dotknięciu
   nazwy (miejsce, siła, ostatnie mecze z `hist` w danych strony – `dashboard.HIST` = 8, najbliższe mecze), ulubione ⭐

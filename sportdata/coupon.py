@@ -3,11 +3,14 @@
 Zasady (stałe niżej, sprawdzone w backteście `backtest` na kursach sprzed meczu):
 - kandydaci: mecze od teraz do końca następnego dnia (czas polski), z kursami przed meczem i prognozą,
   bez ostrzeżeń „kiedy nie ufać modelowi” (rozbieżność z kursami ≥ TRUST_GAP, mało meczów drużyny),
-- rynki: 1X2 (prognoza łączona model + kursy) i Over/Under 2,5 (rynek łączony z modelem wagą z backtestu O/U),
+- rynek: 1X2 (prognoza łączona model + kursy). Over/Under 2,5 wypadł w wersji 2026.12.5: PropLine pobieramy tylko
+  dla 1X2, a stary średni kurs O/U z football-data.co.uk bywa sprzed kilku dni (rynek już się przesunął),
 - z każdego meczu jeden typ: najbardziej prawdopodobny, z kursem co najmniej MIN_ODDS
   (kurs 1,10 nic nie wnosi, a zwiększa liczbę meczów, które muszą wejść),
 - na kupon trafia LEGS typów o najwyższym prawdopodobieństwie, każdy z p ≥ MIN_PROB; mniej niż 2 → brak kuponu,
-- kurs = kurs sprzed meczu (średnia rynku; Pinnacle tylko, gdy plik go ma), czyli taki, jaki realnie da się dostać u jednego bukmachera.
+- kurs = najlepszy ŚWIEŻY kurs polskiego bukmachera z PropLine (≤ value.FRESH_MAX_AGE_H godzin, z nazwą bukmachera),
+  czyli taki, jaki naprawdę da się zagrać; mecz bez świeżego kursu PL (np. Ekstraklasa) nie trafia na kupon.
+  Typy mogą pochodzić od różnych bukmacherów – przy każdym typie widać, u którego.
 Kupon zapisujemy raz dziennie i potem już go nie zmieniamy – wynik liczy się uczciwie, bez poprawiania po fakcie.
 
 Ważne: prognoza prawie pokrywa się z kursami (model niewiele dodaje do rynku), więc oczekiwany wynik kuponu jest
@@ -15,7 +18,9 @@ zwykle lekko ujemny: marża bukmachera mnoży się przez liczbę meczów. Aplika
 from datetime import datetime, timedelta, timezone
 from .config import iso
 from . import stats as stats_mod
-from .model import market_probs, market_probs2, blend, version, TRUST_GAP, FEW_MATCHES
+from .model import market_probs, market_for, version, TRUST_GAP, FEW_MATCHES
+from . import value as value_mod
+from .sources import propline
 
 try:
     from zoneinfo import ZoneInfo
@@ -44,6 +49,7 @@ CREATE TABLE IF NOT EXISTS coupon_legs (
     odds REAL, prob REAL,
     result TEXT,                     -- pending / won / lost / void
     model_version TEXT,              -- wersja modelu, która wybrała typ
+    book TEXT,                       -- od 2026.12.5: polski bukmacher z kursem typu (wcześniej średnia rynku)
     PRIMARY KEY (day, match_id)
 );
 """
@@ -54,7 +60,7 @@ LABELS = {"1X2": ("1", "X", "2"), "OU": ("Over 2,5", "Under 2,5")}
 def ensure(con):
     from .db import migrate
     con.executescript(SCHEMA)
-    migrate(con, (("coupon_legs", ("model_version",)),))
+    migrate(con, (("coupon_legs", ("model_version", "book")),))
 
 
 def pl_day(dt):
@@ -79,13 +85,15 @@ def best_pick(p1x2, odds1x2, p_ou=None, odds_ou=None):
 
 
 def choose(picks):
-    """picks: [(match_id, (rynek, typ, p, kurs))] -> LEGS typów o najwyższym p (co najmniej 2) albo []."""
+    """picks: [(match_id, (rynek, typ, p, kurs), …)] -> LEGS typów o najwyższym p (co najmniej 2) albo []."""
     picks = sorted(picks, key=lambda x: -x[1][2])[:LEGS]
     return picks if len(picks) >= 2 else []
 
 
-def candidates(con, model, now, book, ou_w):
-    """Typy z meczów od teraz do końca jutra (czas polski), bez meczów z ostrzeżeniem."""
+def candidates(con, model, now, book, ou_w=None):
+    """Typy z meczów od teraz do końca jutra (czas polski), bez meczów z ostrzeżeniem, ze świeżym kursem PL:
+    [(id meczu, (rynek, typ, p, kurs), bukmacher)]. `ou_w` zostaje dla zgodności (O/U poza kuponem od 2026.12.5)."""
+    pls = propline.latest(con)
     end = datetime.fromisoformat(pl_day(now)).replace(tzinfo=PL_TZ) + timedelta(days=2)
     used = {r[0] for r in con.execute("""SELECT l.match_id FROM coupon_legs l JOIN coupons c ON c.day=l.day
                                          WHERE c.status='pending'""")}
@@ -94,20 +102,18 @@ def candidates(con, model, now, book, ou_w):
                             WHERE m.status IN ('SCHEDULED','TIMED') AND m.utc_date > ? AND m.utc_date < ?""",
                          (iso(now + timedelta(minutes=LEAD_MIN)), iso(end.astimezone(timezone.utc)))):
         o = book.get(r["id"]) or {}
-        mk = market_probs(o.get("pre"))
-        if r["id"] in used or not mk:
+        ref, books = value_mod.reference(pls.get(r["id"]), now)
+        mk, _ = market_for(o.get("pre"), pls.get(r["id"]), now)   # rynek do ostrzeżenia: świeży Pinnacle albo średnia
+        if r["id"] in used or not mk or not ref:
             continue
         raw = [r["m_home"], r["m_draw"], r["m_away"]] if r["m_home"] is not None else [r["p_home"], r["p_draw"], r["p_away"]]
         if max(abs(a - b) for a, b in zip(raw, mk)) >= TRUST_GAP:
             continue
         if min(model.n_matches.get(r["home_id"], 0), model.n_matches.get(r["away_id"], 0)) < FEW_MATCHES:
             continue
-        p_ou = None
-        if o.get("ou_pre") and r["p_over25"] is not None:
-            p_ou = blend([r["p_over25"], 1 - r["p_over25"]], market_probs2(o["ou_pre"]), ou_w)
-        pick = best_pick([r["p_home"], r["p_draw"], r["p_away"]], o["pre"], p_ou, o.get("ou_pre"))
+        pick = best_pick([r["p_home"], r["p_draw"], r["p_away"]], ref)
         if pick:
-            out.append((r["id"], pick))
+            out.append((r["id"], pick, value_mod.book_name(books[pick[1]])))
     return out
 
 
@@ -123,13 +129,14 @@ def make_today(con, model, now, book, ou_w=0.0):
     if not legs:
         con.execute("INSERT OR REPLACE INTO coupons (day, created_at, status) VALUES (?,?, 'none')", (day, stamp))
         con.commit()
-        return f"{day}: brak kuponu (za mało pewnych typów z kursami)"
+        return f"{day}: brak kuponu (za mało pewnych typów ze świeżymi kursami PL)"
     odds = prob = 1.0
-    for mid, (market, pick, p, o) in legs:
+    for mid, (market, pick, p, o), *bk in legs:
         odds *= o
         prob *= p
-        con.execute("""INSERT OR REPLACE INTO coupon_legs (day, match_id, market, pick, odds, prob, result, model_version)
-                       VALUES (?,?,?,?,?,?, 'pending', ?)""", (day, mid, market, pick, o, p, version()))
+        con.execute("""INSERT OR REPLACE INTO coupon_legs (day, match_id, market, pick, odds, prob, result, model_version,
+                                                           book) VALUES (?,?,?,?,?,?, 'pending', ?, ?)""",
+                    (day, mid, market, pick, o, p, version(), bk[0] if bk else None))
     con.execute("INSERT OR REPLACE INTO coupons (day, created_at, status, odds, prob) VALUES (?,?, 'pending', ?, ?)",
                 (day, stamp, odds, prob))
     con.commit()
@@ -190,7 +197,7 @@ def summary(con):
                         "payout": payout(ls) if c["status"] == "won" else None,
                         "legs": [{"match": l["match_id"], "market": l["market"], "pick": l["pick"],
                                   "label": LABELS[l["market"]][l["pick"]], "odds": l["odds"], "prob": l["prob"],
-                                  "result": l["result"], "comp": l["comp"], "home": l["home"], "away": l["away"],
+                                  "result": l["result"], "book": l.get("book"), "comp": l["comp"], "home": l["home"], "away": l["away"],
                                   "date": l["date"], "status": l["status"], "hg": l["hg"], "ag": l["ag"]}
                                  for l in ls]})
     st = {"n": 0, "won": 0, "expected": 0.0, "staked": 0, "profit": 0.0, "legs": 0, "legs_won": 0, "legs_expected": 0.0}
@@ -216,16 +223,16 @@ def summary(con):
 
 def backtest(matches, end_date, weeks=26):
     """Te same zasady na rozegranych meczach z ostatnich `weeks` tygodni: kupon z meczów jednego dnia,
-    prawdopodobieństwa z kursów przed meczem (bez marży) – prognoza łączona prawie się z nimi pokrywa.
-    matches: dicty jak w run.finished_matches (date, hg, ag, odds_pre, ou_pre)."""
+    prawdopodobieństwa z kursów przed meczem (bez marży) – prognoza łączona prawie się z nimi pokrywa. Tylko 1X2, jak
+    na żywo. Historii kursów PropLine nie ma, więc kurs = średnia „pre” z football-data.co.uk (przybliżenie).
+    matches: dicty jak w run.finished_matches (date, hg, ag, odds_pre)."""
     start = iso(end_date - timedelta(weeks=weeks))
     by_day = {}
     for m in matches:
         if m["date"] < start or not m.get("odds_pre"):
             continue
         mk = market_probs(m["odds_pre"])
-        ou = m.get("ou_pre")
-        pick = best_pick(mk, m["odds_pre"], market_probs2(ou) if ou else None, ou)
+        pick = best_pick(mk, m["odds_pre"])
         if pick:
             by_day.setdefault(pl_day(datetime.fromisoformat(m["date"].replace("Z", "+00:00"))), []).append((m, pick))
     st = {"weeks": weeks, "days": 0, "n": 0, "won": 0, "expected": 0.0, "profit": 0.0, "odds": 0.0}
