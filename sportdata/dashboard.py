@@ -89,6 +89,7 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
                                            "p_over25", "p_btts", "top_score")}
             if p.get("m_home") is not None and p.get("blend_w", 1) < 1:
                 d["pred"]["model"] = [p["m_home"], p["m_draw"], p["m_away"]]   # sam model, przed łączeniem
+                d["pred"]["src"] = p.get("mkt_src")   # rynek w prognozie łączonej: pinnacle / avg
         o = book.get(m["id"])
         if o and (o["pre"] or o["closing"]):
             d["odds"] = [round(x, 2) for x in (o["pre"] or o["closing"])]

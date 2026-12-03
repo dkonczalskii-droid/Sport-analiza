@@ -18,11 +18,12 @@ from .config import MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, 
 # Podbij MODEL_VERSION przy świadomej zmianie modelu i dopisz opis w MODEL_NOTES. Dodatkowo do wersji
 # doklejany jest skrót kodu modelu i jego parametrów – zmiana bez podbicia też da nową wersję, więc
 # prognozy z różnych wersji nigdy się nie pomieszają.
-MODEL_VERSION = "2026.12.3"
+MODEL_VERSION = "2026.12.4"
 MODEL_NOTES = {
     "2026.12.1": "Poisson atak/obrona, μ i H osobno dla lig, prognoza łączona z kursami (waga z backtestu)",
     "2026.12.2": "Marża zdejmowana z kursów metodą potęgową zamiast proporcjonalnej (mniej zawyżeni outsiderzy)",
     "2026.12.3": "Value liczone po podatku 12% (próg +2% po podatku zamiast +10% przed); przy meczu status „BRAK ZAKŁADU” z powodem",
+    "2026.12.4": "Prognoza łączona z najświeższym kursem Pinnacle bez marży (PropLine, odczyt ≤ 36 h), gdy jest; inaczej średnia rynku „pre”",
 }
 
 
@@ -231,6 +232,27 @@ def _devig(odds):
         lo, hi = (k, hi) if sum(v ** k for v in inv) > 1 else (lo, k)
     p = [v ** hi for v in inv]
     return [x / sum(p) for x in p]
+
+
+# Rynek w prognozie łączonej: najświeższy odczyt Pinnacle z PropLine (pl_odds.fair_*, już bez marży), gdy nie jest
+# starszy niż PINNACLE_MAX_AGE_H godzin; inaczej średnia rynku „pre” z football-data.co.uk (zbierana zwykle we wtorek
+# i piątek). Powód (backtest 3.12.2026, 1288 meczów): kursy bliżej meczu są wyraźnie lepsze – zamknięcie 0,9728 vs
+# „pre” 0,9770 log-loss (różnica −0,0042, 95%: −0,0082…−0,0003); Pinnacle to najostrzejszy bukmacher. Historii odczytów
+# PropLine nie ma (trzymamy tylko ostatni), więc efekt sprawdzamy na żywo (predictions.mkt_src).
+PINNACLE_MAX_AGE_H = 36
+
+
+def market_for(pre_odds, pl=None, now=None, max_age_h=PINNACLE_MAX_AGE_H):
+    """(prawdopodobieństwa rynku bez marży, źródło) do prognozy łączonej: „pinnacle”, „avg” albo (None, None).
+    pl = wpis z propline.latest() dla meczu."""
+    fair = (pl or {}).get("fair")
+    if fair and now is not None and pl.get("updated_at"):
+        age_h = (now - _dt(pl["updated_at"])).total_seconds() / 3600
+        if 0 <= age_h <= max_age_h and all(f > 0 for f in fair):
+            s = sum(fair)
+            return [f / s for f in fair], "pinnacle"
+    mk = market_probs(pre_odds)
+    return (mk, "avg") if mk else (None, None)
 
 
 def market_probs2(odds):
