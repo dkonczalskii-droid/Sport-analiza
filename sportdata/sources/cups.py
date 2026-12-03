@@ -102,7 +102,8 @@ def fetch_cup(con, code, season):
                ON CONFLICT(id) DO UPDATE SET utc_date=excluded.utc_date, status=excluded.status,
                    home_id=excluded.home_id, away_id=excluded.away_id,
                    home_goals=excluded.home_goals, away_goals=excluded.away_goals,
-                   ht_home=excluded.ht_home, ht_away=excluded.ht_away, updated_at=excluded.updated_at""",
+                   ht_home=excluded.ht_home, ht_away=excluded.ht_away, updated_at=excluded.updated_at
+               WHERE matches.status != 'FINISHED' OR excluded.status = 'FINISHED'""",
             (match_id(code, m.get("matchID") or utc[:10], home, away), code, season, group.get("groupOrderID"),
              group.get("groupName"), utc, "FINISHED" if done else "TIMED", ids[home], ids[away],
              final[0]["pointsTeam1"] if done else None, final[0]["pointsTeam2"] if done else None,

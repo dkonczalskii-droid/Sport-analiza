@@ -1,0 +1,13 @@
+{
+  "opis": "Ręczne wyniki meczów, które źródło zgubiło. Wpis działa tylko, gdy mecz w bazie nie jest zakończony; gdy źródło znów poda wynik, wpis przestaje mieć znaczenie i można go usunąć. Pole id = id meczu w bazie, nazwy tylko dla czytelności.",
+  "mecze": [
+    {"id": 560663, "mecz": "Liverpool – Sunderland", "data": "2026-12-02", "wynik": "2:1"},
+    {"id": 560664, "mecz": "Hull City – Nottingham Forest", "data": "2026-12-02", "wynik": "1:1"},
+    {"id": 560665, "mecz": "Chelsea – Crystal Palace", "data": "2026-12-02", "wynik": "2:1"},
+    {"id": 560669, "mecz": "Manchester City – Leeds United", "data": "2026-12-02", "wynik": "2:0"},
+    {"id": 560666, "mecz": "Aston Villa – Everton", "data": "2026-12-02", "wynik": "2:1"},
+    {"id": 560667, "mecz": "Brentford – Arsenal", "data": "2026-12-02", "wynik": "1:1"},
+    {"id": 560670, "mecz": "Newcastle United – Manchester United", "data": "2026-12-02", "wynik": "2:1"},
+    {"id": 560671, "mecz": "Bournemouth – Brighton", "data": "2026-12-02", "wynik": "0:0"}
+  ]
+}
