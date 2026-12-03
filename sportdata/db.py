@@ -72,8 +72,9 @@ CREATE TABLE IF NOT EXISTS odds (
 CREATE TABLE IF NOT EXISTS value_bets (
     match_id INTEGER PRIMARY KEY,
     created_at TEXT, pick INTEGER,           -- 0/1/2 = 1/X/2
-    prob REAL, odds REAL, odds_max REAL, ev REAL,  -- prognoza, kurs średni (odniesienie), najlepszy kurs, przewaga
-    model_version TEXT
+    prob REAL, odds REAL, odds_max REAL, ev REAL,  -- prognoza, kurs odniesienia, najlepszy kurs, przewaga
+    model_version TEXT,
+    book TEXT                                -- od 2026.12.5: polski bukmacher z kursem odniesienia (do 2026.12.4 kurs = średnia rynku)
 );
 -- Wirtualny dziennik typów (bez pieniędzy, sportdata/journal.py): typ zapisany raz, przed meczem
 CREATE TABLE IF NOT EXISTS journal (
@@ -122,15 +123,15 @@ def connect(path=DB_PATH):
     migrate(con, (("odds", ("best_h", "best_d", "best_a", "avg_h", "avg_d", "avg_a", "ou_pre_o", "ou_pre_u", "ou_best_o",
                             "ou_best_u", "ou_cl_o", "ou_cl_u")),
                   ("predictions", ("m_home", "m_draw", "m_away", "blend_w", "model_version", "odds_h", "odds_d", "odds_a", "mkt_src")),
-                  ("value_bets", ("model_version",))))
+                  ("value_bets", ("model_version", "book"))))
     return con
 
 
-TEXT_COLS = {"model_version", "mkt_src"}
+TEXT_COLS = {"model_version", "mkt_src", "book"}
 
 
 def migrate(con, spec):
-    """Dopisuje brakujące kolumny [(tabela, (kolumny…))]; model_version i mkt_src są tekstem, reszta liczbami."""
+    """Dopisuje brakujące kolumny [(tabela, (kolumny…))]; kolumny z TEXT_COLS są tekstem, reszta liczbami."""
     for table, new in spec:
         cols = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
         for c in new:

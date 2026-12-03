@@ -268,6 +268,7 @@ def test_odds():
     st_ = value_mod.status([0.5, 0.3, 0.2], [2.2, 3.2, 4.0])
     assert st_["why"] == "za_mala" and st_["i"] == 0 and abs(st_["ev"] - (0.5 * 2.2 * 0.88 - 1)) < 1e-4
     assert value_mod.status([0.5, 0.3, 0.2], [2.2, 3.2, 4.0], {"pick": 2, "ev": 0.05})["bet"]
+    assert value_mod.status([0.5, 0.3, 0.2], [2.2, 3.2, 4.0], None, "avg") == {"bet": False, "why": "brak_pinnacle"}
     # korekta Bonferroniego w werdykcie dziennika: 3 sposoby → z ≈ 2,39
     assert abs(stats_mod.z_bonferroni(1) - 1.96) < 0.01 and abs(stats_mod.z_bonferroni(3) - 2.394) < 0.01
     r_ = journal_mod._report([0.0] * 500, [0.0] * 500, [0.14 + 0.5 * (-1) ** k for k in range(500)], 250)
@@ -312,23 +313,34 @@ def test_odds():
     con.execute("UPDATE pl_odds SET updated_at=? WHERE match_id=?", ((now - td(hours=40)).isoformat(), up["id"]))
     run.predict_upcoming(con, mod, now, 0.3)
     assert q("SELECT mkt_src FROM predictions WHERE match_id=?", up["id"])[0][0] == "avg"
-    # typ value zapisany przed meczem po średnim kursie; drugi przebieg go nie zmienia ani nie dubluje
+    # value od najlepszego ŚWIEŻEGO kursu polskiego bukmachera: stary odczyt PropLine (40 h) i sama średnia „pre” → brak typu
     from sportdata import dashboard, value
+    assert value.track(con, now) == "0 nowych typów value"
+    assert value.reference({"best": [2.2, 3, 4], "updated_at": (now - td(hours=40)).isoformat()}, now) == (None, None)
+    con.execute("UPDATE pl_odds SET updated_at=?, pl_h=2.2, pl_d=3, pl_a=4, book_h='sts' WHERE match_id=?",
+                ((now - td(hours=1)).isoformat(), up["id"]))
+    from sportdata.sources import propline
+    assert value.reference(propline.latest(con)[up["id"]], now)[0] == [2.2, 3, 4]
+    # prognoza bez świeżego Pinnacle (mkt_src = avg) → brak value; z Pinnacle → typ zapisany przed meczem,
+    # drugi przebieg go nie zmienia ani nie dubluje, nawet gdy kurs spadnie
+    assert value.track(con, now) == "0 nowych typów value"
+    con.execute("UPDATE predictions SET mkt_src='pinnacle' WHERE match_id=?", (up["id"],))
     assert value.track(con, now) == "1 nowych typów value"
-    con.execute("UPDATE odds SET avg_h=1.4 WHERE competition='PL' AND avg_h=2.2")
+    con.execute("UPDATE pl_odds SET pl_h=1.4 WHERE match_id=?", (up["id"],))
     assert value.track(con, now) == "0 nowych typów value"
     vb = q("SELECT * FROM value_bets")[0]
-    assert vb["match_id"] == up["id"] and vb["pick"] == 0 and vb["odds"] == 2.2 and vb["odds_max"] == 2.4
+    assert vb["match_id"] == up["id"] and vb["pick"] == 0 and vb["odds"] == 2.2 and vb["book"] == "STS"
+    con.execute("UPDATE pl_odds SET pl_h=2.2 WHERE match_id=?", (up["id"],))
     sm = value.summary(con)
     assert sm["pending"] == 1 and sm["n"] == 0
     dashboard.build(con, mod, bt, now, None, None, ["Krok „pogoda” nie udał się"])
     html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     assert '"odds":[1.5,4.2,6.5]' in html and '"value_edge"' in html and '"warnings":["Krok' in html
-    assert '"value":{"i":0' in html and '"max":2.4' in html
+    assert '"value":{"i":0' in html and '"book":"STS"' in html
     assert '"bet":{"bet":true' in html and '"why":"brak_kursow"' in html and '"value_edge_gross"' in html
     con.execute("UPDATE matches SET status='FINISHED', home_goals=2, away_goals=0 WHERE id=?", (up["id"],))
     sm = value.summary(con)
-    assert sm["n"] == 1 and sm["hits"] == 1 and abs(sm["profit"] - 1.2) < 1e-9 and abs(sm["profit_max"] - 1.4) < 1e-9
+    assert sm["n"] == 1 and sm["hits"] == 1 and abs(sm["profit"] - 1.2) < 1e-9 and abs(sm["profit_max"] - 1.2) < 1e-9
     con.execute("UPDATE matches SET status='TIMED', home_goals=NULL, away_goals=NULL WHERE id=?", (up["id"],))
     print("kursy:", out, "| łączenie:", {k: bt["blend"][k] for k in ("w", "n")}, bt["blend"]["value"][1])
 
@@ -416,6 +428,10 @@ def test_coupon():
                     " ou_pre_o, ou_pre_u) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (r["competition"], r["home_id"], r["away_id"], r["utc_date"][:10], *o, "PS",
                      round(0.95 / p["p_over25"], 2), round(0.95 / (1 - p["p_over25"]), 2)))
+        # świeży kurs polskiego bukmachera (PropLine) – od 2026.12.5 kupon bierze kurs tylko stąd; bez kursu Fortuny na ostatni mecz
+        con.execute("""INSERT INTO pl_odds (match_id, first_seen, updated_at, kickoff, n_books, pl_h, pl_d, pl_a,
+                           book_h, book_d, book_a) VALUES (?,?,?,?,1,?,?,?,'sts','fortuna_pl','sts')""",
+                    (r["id"], (when - timedelta(hours=1)).isoformat(), (when - timedelta(hours=1)).isoformat(), r["utc_date"], *o))
         # ostatni mecz celowo daleko od rynku → ostrzeżenie, nie może trafić na kupon
         if i == 5:
             con.execute("UPDATE odds SET pre_h=?, pre_d=?, pre_a=? WHERE home_id=? AND away_id=?",
@@ -434,6 +450,7 @@ def test_coupon():
     else:
         assert c["status"] == "pending" and 2 <= len(legs) <= coupon.LEGS
         assert ups[5]["id"] not in {l["match_id"] for l in legs}
+        assert all(l["market"] == "1X2" and l["book"] in ("STS", "Fortuna") for l in legs)
         assert all(l["prob"] >= coupon.MIN_PROB and l["odds"] >= coupon.MIN_ODDS for l in legs)
         assert abs(c["prob"] - __import__("math").prod(l["prob"] for l in legs)) < 1e-9
         # drugi przebieg tego samego dnia nie zmienia kuponu

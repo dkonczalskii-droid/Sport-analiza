@@ -97,7 +97,7 @@ def morning(con, now, fav):
     if legs:
         parts.append(f"🎟️ Kupon dnia: kurs {c['odds']:.2f}, szansa {_pct(c['prob'])}\n".replace(".", ",") + "\n".join(
             f"• {_local(l['utc_date']):%H:%M} {_names(l)}: {LABELS[l['market']][l['pick']]} @{l['odds']:.2f}".replace(".", ",")
-            for l in legs))
+            + (f" ({l['book']})" if "book" in l.keys() and l["book"] else "") for l in legs))
     elif c is not None:
         parts.append("🎟️ Dziś bez kuponu (za mało pewnych typów z kursami).")
     if ms:

@@ -5,6 +5,7 @@ import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
 from . import markets as markets_mod, season as season_mod, odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats
+from .sources import propline
 from .model import (outcome, score_probs, market_probs, market_probs2, version, VALUE_EDGE, VALUE_EDGE_GROSS, TAX, VALUE_ODDS,
                     TRUST_GAP, FEW_MATCHES, MODEL_NOTES)
 
@@ -73,6 +74,7 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
     inj = _injuries_by_team(con, teams)
     book = odds_mod.by_match(con)
     vbets = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM value_bets")}
+    pls = propline.latest(con)   # świeże kursy polskich bukmacherów – odniesienie dla value (value.reference)
     stat = stat or {}
     stat_pred = stat.get("pred") or {}   # rożne, kartki, faule, strzały: prognozy nadchodzących (markets.py)
     stat_saved = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM stat_predictions")}
@@ -95,11 +97,12 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
             d["odds"] = [round(x, 2) for x in (o["pre"] or o["closing"])]
         v = vbets.get(m["id"])   # typ value zapisany przed meczem (value.track) – ten sam przed i po meczu
         if v:
-            d["value"] = {"i": v["pick"], "ev": v["ev"], "odds": round(v["odds"], 2),
+            d["value"] = {"i": v["pick"], "ev": v["ev"], "odds": round(v["odds"], 2), "book": v.get("book"),
                           "max": round(v["odds_max"], 2) if v["odds_max"] and v["odds_max"] > v["odds"] + 0.005 else None}
         if "pred" in d and m["status"] in ("SCHEDULED", "TIMED"):   # „BRAK ZAKŁADU” z powodem albo typ value
             d["bet"] = value_mod.status([d["pred"]["p_home"], d["pred"]["p_draw"], d["pred"]["p_away"]],
-                                        value_mod.reference(o), v)
+                                        value_mod.reference(pls.get(m["id"]), now)[0], v,
+                                        preds[m["id"]].get("mkt_src"))
         if o and o.get("ou_pre"):
             d["ou"] = {"odds": [round(x, 2) for x in o["ou_pre"]], "market": market_probs2(o["ou_pre"])[0]}
         # kiedy nie ufać samemu modelowi (progi sprawdzone w backteście, zob. zakładka Model)

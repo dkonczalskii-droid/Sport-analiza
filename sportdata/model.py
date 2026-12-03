@@ -18,12 +18,13 @@ from .config import MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, 
 # Podbij MODEL_VERSION przy świadomej zmianie modelu i dopisz opis w MODEL_NOTES. Dodatkowo do wersji
 # doklejany jest skrót kodu modelu i jego parametrów – zmiana bez podbicia też da nową wersję, więc
 # prognozy z różnych wersji nigdy się nie pomieszają.
-MODEL_VERSION = "2026.12.4"
+MODEL_VERSION = "2026.12.5"
 MODEL_NOTES = {
     "2026.12.1": "Poisson atak/obrona, μ i H osobno dla lig, prognoza łączona z kursami (waga z backtestu)",
     "2026.12.2": "Marża zdejmowana z kursów metodą potęgową zamiast proporcjonalnej (mniej zawyżeni outsiderzy)",
     "2026.12.3": "Value liczone po podatku 12% (próg +2% po podatku zamiast +10% przed); przy meczu status „BRAK ZAKŁADU” z powodem",
     "2026.12.4": "Prognoza łączona z najświeższym kursem Pinnacle bez marży (PropLine, odczyt ≤ 36 h), gdy jest; inaczej średnia rynku „pre”",
+    "2026.12.5": "Value i kupon liczone od najlepszego świeżego (≤ 36 h) kursu polskiego bukmachera z PropLine zamiast starej średniej „pre”; kupon tylko 1X2",
 }
 
 
