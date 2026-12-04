@@ -69,8 +69,8 @@ Skąd biorą się dane:
 - `"source": "football-data.co.uk"`: darmowe pliki CSV dla ok. 35 lig, m.in. Ekstraklasa, 2. Bundesliga, Süper Lig, Serie B, Segunda, Ligue 2, ligi belgijska, szkocka, grecka, austriacka, szwajcarska, skandynawskie i MLS.
   Ograniczenia: wyniki pojawiają się z opóźnieniem 1–3 dni (aktualizacja w nocy z niedzieli i ze środy), terminarz obejmuje tylko najbliższą kolejkę (publikowaną we wtorki i piątki), brak Ligi Europy i Ligi Konferencji.
 - `"terminarz"` (opcjonalnie, dla lig z football-data.co.uk): pełny terminarz sezonu i szybsze wyniki z drugiego darmowego źródła.
-  `{"openligadb": "bl2"}` to OpenLigaDB (ligi niemieckie), a `{"fixturedownload": "super-lig"}` to Fixture Download (m.in. Süper Lig, Scottish Premiership).
-  Ekstraklasa nie ma takiego darmowego źródła, więc jej mecze widać dopiero od wtorku lub piątku przed kolejką.
+  `{"openligadb": "bl2"}` to OpenLigaDB (ligi niemieckie), `{"fixturedownload": "super-lig"}` to Fixture Download (m.in. Süper Lig, Scottish Premiership),
+  a `{"thesportsdb": 4422}` to TheSportsDB (Ekstraklasa: poprzednia, bieżąca i 4 kolejne kolejki).
   Pogoda działa tylko wtedy, gdy miasto da się odczytać z nazwy klubu; inne kluby możesz dopisać do `data/venues.json`.
   Dane są udostępniane do użytku prywatnego.
 

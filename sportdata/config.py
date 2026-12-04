@@ -27,9 +27,9 @@ def load_leagues(path=LEAGUES_FILE):
         if src not in SOURCES:
             raise SystemExit(f"Błąd w {path.name}: liga {code} ma nieznane źródło \"{src}\". Dozwolone: {', '.join(SOURCES)}.")
         if lg.get("terminarz") is not None and (not isinstance(lg["terminarz"], dict) or len(lg["terminarz"]) != 1
-                                                or next(iter(lg["terminarz"])) not in ("openligadb", "fixturedownload")):
+                                                or next(iter(lg["terminarz"])) not in ("openligadb", "fixturedownload", "thesportsdb")):
             raise SystemExit(f"Błąd w {path.name}: liga {code} ma złe pole \"terminarz\" ({lg['terminarz']}). "
-                             'Przykład: {"openligadb": "bl2"} albo {"fixturedownload": "super-lig"}.')
+                             'Przykład: {"openligadb": "bl2"}, {"fixturedownload": "super-lig"} albo {"thesportsdb": 4422}.')
         if src == "openligadb" and not lg.get("openligadb"):
             raise SystemExit(f"Błąd w {path.name}: liga {code} ze źródła openligadb potrzebuje pola \"openligadb\", "
                              'np. "uel{sezon}".')

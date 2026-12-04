@@ -1,8 +1,12 @@
 """Pełny terminarz sezonu (i szybsze wyniki) dla lig z football-data.co.uk, które same mają tylko najbliższą kolejkę.
-W data/leagues.json liga dostaje pole "terminarz", np. {"openligadb": "bl2"} albo {"fixturedownload": "super-lig"}.
+W data/leagues.json liga dostaje pole "terminarz", np. {"openligadb": "bl2"}, {"fixturedownload": "super-lig"}
+albo {"thesportsdb": 4422}.
 
 - OpenLigaDB (https://www.openligadb.de): otwarte API, licencja ODbL, ligi niemieckie, wyniki na bieżąco.
 - Fixture Download (https://fixturedownload.com): darmowe pliki JSON z całym sezonem (aktualizacja raz dziennie).
+- TheSportsDB (https://www.thesportsdb.com): darmowy klucz „123” (użytek prywatny/testowy, limit 30 zapytań/min).
+  Na darmowym kluczu cały sezon jest ucięty do 15 meczów, ale pojedyncza kolejka (eventsround) przychodzi w całości,
+  więc bierzemy kolejki wokół najbliższego meczu ligi. Jedyne darmowe źródło pełnej kolejki Ekstraklasy (id 4422).
 
 Nazwy klubów różnią się między źródłami ("SpVgg Greuther Fürth" vs "Greuther Furth"), więc dopasowujemy je
 do drużyn, które football-data.co.uk ma już w bazie dla tej ligi; id meczu jest takie samo jak w football_data_csv,
@@ -24,7 +28,9 @@ _STOP = r"\b(fc|sc|sv|cf|ac|as|vfl|vfb|tsv|spvgg|bsc|dsc|ssv|fsv|1|98|96|04|05|1
 
 
 def _norm(name):
-    s = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    # „ł” nie rozkłada się w NFKD (zniknęłoby: „Wisła” -> „wisa”), więc zamieniamy je ręcznie
+    s = (name or "").replace("ł", "l").replace("Ł", "L")
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
     s = re.sub(r"[^a-z0-9]+", " ", s)
     s = re.sub(_STOP, " ", s)
     return re.sub(r"\s+", " ", s).strip()
@@ -84,7 +90,35 @@ def _fixturedownload(slug, season):
     } for m in rows]
 
 
-FETCHERS = {"openligadb": _openligadb, "fixturedownload": _fixturedownload}
+TSDB = "https://www.thesportsdb.com/api/v1/json/123"  # darmowy klucz publiczny TheSportsDB
+TSDB_DONE = {"FT", "AET", "PEN", "AP", "Match Finished"}
+
+
+def _thesportsdb(league_id, season):
+    """Poprzednia kolejka (świeże wyniki), bieżąca i 4 następne. Numer bieżącej z najbliższego meczu ligi."""
+    s = f"{season}-{season + 1}"
+    get = lambda path, **p: get_json(f"{TSDB}/{path}", params=p, rate_key="thesportsdb", min_interval=2.5) or {}
+    nxt = get("eventsnextleague.php", id=league_id).get("events") or []
+    rounds = [int(e["intRound"]) for e in nxt if str(e.get("intRound") or "").isdigit() and e.get("strSeason") == s]
+    if not rounds:
+        raise RuntimeError(f"TheSportsDB nie zna najbliższego meczu ligi {league_id} w sezonie {s}")
+    out = []
+    for rnd in range(max(1, min(rounds) - 1), min(rounds) + 5):
+        for e in get("eventsround.php", id=league_id, r=rnd, s=s).get("events") or []:
+            if (e.get("strPostponed") or "").lower() == "yes":
+                continue
+            done = e.get("strStatus") in TSDB_DONE and e.get("intHomeScore") not in (None, "") \
+                and e.get("intAwayScore") not in (None, "")
+            out.append({
+                "utc": (e.get("strTimestamp") or "")[:19] + "Z",
+                "home": e.get("strHomeTeam"), "away": e.get("strAwayTeam"),
+                "hg": int(e["intHomeScore"]) if done else None, "ag": int(e["intAwayScore"]) if done else None,
+                "ht": (None, None), "matchday": rnd, "venue": e.get("strVenue") or None,
+            })
+    return out
+
+
+FETCHERS = {"openligadb": _openligadb, "fixturedownload": _fixturedownload, "thesportsdb": _thesportsdb}
 
 
 def fetch_schedule(con, code, season):

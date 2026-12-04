@@ -185,6 +185,29 @@ def test_schedules():
     assert schedules.match_names(["Çaykur Rizespor", "Istanbul Basaksehir", "Göztepe"],
                                  ["Rizespor", "Buyuksehyr", "Goztep"]) == {
         "Çaykur Rizespor": "Rizespor", "Istanbul Basaksehir": "Buyuksehyr", "Göztepe": "Goztep"}
+    # „ł” nie znika przy dopasowaniu (Ekstraklasa z TheSportsDB vs nazwy z football-data.co.uk)
+    assert schedules.match_names(["Wisła Kraków", "Wisła Płock", "Zagłębie Lubin", "Legia Warsaw"],
+                                 ["Wisla", "Wisla Plock", "Zaglebie", "Legia"]) == {
+        "Wisła Kraków": "Wisla", "Wisła Płock": "Wisla Plock", "Zagłębie Lubin": "Zaglebie", "Legia Warsaw": "Legia"}
+    # TheSportsDB: kolejki wokół najbliższego meczu, wynik tylko po końcu meczu, przełożone pominięte
+    calls = []
+
+    def tsdb(url, params=None, **kw):
+        calls.append((url.rsplit("/", 1)[-1], params.get("r")))
+        if "eventsnextleague" in url:
+            return {"events": [{"intRound": "17", "strSeason": "2026-2027"}]}
+        return {"events": {16: [{"strTimestamp": "2026-11-30T18:00:00", "strHomeTeam": "Korona Kielce",
+                                 "strAwayTeam": "Cracovia", "intHomeScore": "0", "intAwayScore": "1", "strStatus": "FT"}],
+                           17: [{"strTimestamp": "2026-12-04T17:00:00", "strHomeTeam": "Wieczysta Kraków",
+                                 "strAwayTeam": "Korona Kielce", "intHomeScore": "1", "intAwayScore": "0",
+                                 "strStatus": "1H", "strVenue": "Stadion Miejski"},
+                                {"strTimestamp": "2026-12-05T13:45:00", "strHomeTeam": "Cracovia",
+                                 "strAwayTeam": "Widzew Łódź", "strPostponed": "yes"}]}.get(params["r"])}
+    schedules.get_json = tsdb
+    rows = schedules._thesportsdb(4422, 2026)
+    assert [c[1] for c in calls] == [None, 16, 17, 18, 19, 20, 21]
+    assert len(rows) == 2 and rows[0]["hg"] == 0 and rows[0]["ag"] == 1 and rows[0]["matchday"] == 16
+    assert rows[1]["utc"] == "2026-12-04T17:00:00Z" and rows[1]["hg"] is None and rows[1]["venue"] == "Stadion Miejski"
 
 
 def test_odds():
