@@ -24,8 +24,12 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   Id drużyn i meczów to skrót z nazw (≥ 10^15, < 2^53), bo pliki nie mają id. Godziny w plikach: czas UK.
 - Pełny terminarz dla lig z CSV (`sources/schedules.py`, pole `terminarz` w leagues.json): OpenLigaDB (bl2, ODbL)
   i Fixture Download (super-lig, scottish-premiership …). Nazwy klubów dopasowywane do nazw z CSV (`match_names`,
-  ręczne wyjątki w `ALIASES`), id meczu jak w CSV. Ekstraklasa nie ma darmowego, legalnego źródła pełnego terminarza
-  (open-matchday bierze ją ze Soccerway – odrzucone). ESPN nie ma Ekstraklasy (pol.1 → 400/„League not found”).
+  ręczne wyjątki w `ALIASES`), id meczu jak w CSV. ESPN nie ma Ekstraklasy (pol.1 → 400/„League not found”).
+  Ekstraklasa (od 4.12.2026): TheSportsDB (`{"thesportsdb": 4422}`, darmowy klucz „123”); na darmowym kluczu sezon
+  ucięty do 15 meczów, więc `_thesportsdb` bierze kolejki od poprzedniej do +4 wokół `eventsnextleague` (7 zapytań, 2,5 s).
+  Powód: plik najbliższej kolejki football-data.co.uk (`new_league_fixtures.csv`) od 1.12.2026 nie miał meczów POL
+  (krok „najbliższa kolejka” = 0), a w piątek i tak przychodzi za późno na piątkowe mecze. `_norm` zamienia „ł” → „l”
+  (NFKD go nie rozkłada: „Wisła” → „wisa”).
 - Puchary z OpenLigaDB (`sources/cups.py`, `"source": "openligadb"`, `"openligadb": "uel{sezon}"`/`"uecl{sezon}"`):
   niemieckie nazwy („Juventus Turin”) dopasowywane do drużyn z lig krajowych (słowa nazwy/skrótu ⊆ nazwa OL,
   remis = brak; wyjątki w `cups.ALIASES`, np. „Sparta Prag” ≠ Sparta Rotterdam). Na 1.12.2026: 19/36 (EL), 11/36 (ECL).
