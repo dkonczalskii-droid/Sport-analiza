@@ -135,6 +135,13 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   terminie = zwrot (kurs 1). Backtest kuponu (`coupon.backtest`) zostaje na średniej „pre”
   z football-data.co.uk, tylko 1X2 (historii PropLine nie ma). Backtest 1.12.2026 (69 dni z kursami):
   26 trafionych przy 22,8 oczekiwanych, średni kurs 2,61, wynik −3,2 j. (−5% na kupon) – zgodnie z marżą, nie zysk.
+- Mój kupon (od 5.12.2026, tylko w przeglądarce, `MY`/`myCoupon` w `dashboard_template.html`): przy nadchodzącym meczu
+  przyciski 1 / X / 2 / O 2,5 / U 2,5 (zastępują wiersz kursów) dodają typ do własnego kuponu (jeden typ z meczu), pasek
+  „🎟️ Mój kupon” nad menu, zakładka Kupon → „✍️ Mój kupon”. Kurs podpowiadany: najlepszy świeży kurs PL (`upcoming[].pl`
+  z `value.fresh`), inaczej średnia „pre” (O/U zawsze średnia); można wpisać własny. Szansa = prognoza łączona (iloczyn),
+  wypłata po podatku 12%. Zapis w localStorage `sd-mycp` (tylko to urządzenie). Rozliczenie w przeglądarce po `scores`
+  w danych strony (`dashboard.SCORES_DAYS` = 60 dni: [gole, gole] albo „P”/„C” = przełożony/odwołany → zwrot); bez wyniku
+  3 dni po terminie = zwrot. Wynik typu raz ustalony zostaje zapisany w telefonie.
 - Aplikacja (od 1.12.2026): zakładka „Dziś” (domyślna; ulubione drużyny, dzisiejsze mecze), strona drużyny po dotknięciu
   nazwy (miejsce, siła, ostatnie mecze z `hist` w danych strony – `dashboard.HIST` = 8, najbliższe mecze), ulubione ⭐
   w localStorage (`S.fav`, filtr „Ulubione”), wyszukiwarka 🔍, wykres kalibracji w zakładce Model (`backtest.calibration`,
