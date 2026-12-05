@@ -609,6 +609,7 @@ def test_propline():
     lat = pr.latest(con)
     assert set(lat) == {10, 11} and lat[10]["best"] == [2.70, 3.30, 2.80] and lat[10]["book"] == ["sts", "fortuna_pl", "fortuna_pl"]
     assert abs(sum(lat[10]["fair"]) - 1) < 1e-9 and lat[10]["n_books"] == 2
+    assert lat[10]["sts"] == [2.70, 3.20, 2.70] and lat[11]["sts"] == [1.85, 3.40, 4.00]   # kurs STS osobno (Mój kupon)
     # brak klucza i brak podmiany = krok pomijany; wszystkie ligi z błędem = wyjątek (żółte ostrzeżenie)
     assert "pomijam" in pr.fetch(con, now) if not config.PROPLINE_API_KEY else True
     try:
@@ -632,6 +633,72 @@ def test_propline():
     assert sm["pl_scan"]["n"] == 2 and 0 <= sm["pl_scan"]["net_pos"] <= sm["pl_scan"]["gross_pos"] <= 1
     assert sm["recent"][0]["s"] == "pl" or any(x["book"] == "sts" for x in sm["recent"])
     print("✓ PropLine: kursy polskich bukmacherów i typ „pl”")
+
+
+def test_propline_rynki():
+    """Rynki dodatkowe z PropLine (gole O/U, BTTS, podwójna szansa, rożne, kartki): parsowanie, Pinnacle bez marży,
+    pominięcie nieznanego klucza rynku (HTTP 400) i dane dla aplikacji."""
+    from datetime import timedelta
+    from sportdata.config import iso
+    from sportdata.sources import propline as pr, propline_rynki as px
+    con = db.connect(Path(tempfile.mkdtemp()) / "px.db")
+    now = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
+    con.executemany("INSERT INTO teams (id, name, short_name) VALUES (?,?,?)", [(1, "Arsenal FC", "Arsenal"), (2, "Chelsea FC", "Chelsea")])
+    for mid, dt in ((10, now + timedelta(hours=20)), (11, now + timedelta(days=5))):   # drugi mecz poza oknem 60 h
+        con.execute("INSERT INTO matches (id, competition, utc_date, status, home_id, away_id) VALUES (?,'PL',?,'TIMED',1,2)", (mid, iso(dt)))
+    # propline.fetch zapisuje id wydarzenia
+    h2h = {"key": "h2h", "outcomes": [{"name": "Arsenal", "price": 2.0}, {"name": "Draw", "price": 3.5}, {"name": "Chelsea", "price": 4.0}]}
+    evs = [{"id": "ev10", "home_team": "Arsenal", "away_team": "Chelsea", "commence_time": iso(now + timedelta(hours=20)),
+            "bookmakers": [{"key": "pinnacle", "markets": [h2h]}, {"key": "sts", "markets": [h2h]}]},
+           {"id": "ev11", "home_team": "Arsenal", "away_team": "Chelsea", "commence_time": iso(now + timedelta(days=5)),
+            "bookmakers": [{"key": "pinnacle", "markets": [h2h]}]}]
+    pr.fetch(con, now, lambda u, p: evs if u.endswith("/soccer_epl/odds") else [])
+    assert con.execute("SELECT event_id, sport FROM pl_odds WHERE match_id=10").fetchone()[:] == ("ev10", "soccer_epl")
+    ou = lambda key, pts: {"key": key, "outcomes": [o for pt, a, b in pts for o in ({"name": "Over", "price": a, "point": pt},
+                                                                                     {"name": "Under", "price": b, "point": pt})]}
+    event = {"id": "ev10", "home_team": "Arsenal", "away_team": "Chelsea", "bookmakers": [
+        {"key": "pinnacle", "markets": [ou("totals", [(2.5, 1.95, 1.95), (3.5, 3.0, 1.40)]), ou("total_corners", [(9.5, 1.90, 1.90), (10.0, 2.1, 1.75)]),
+                                         ou("total_cards", [(4.5, 2.0, 1.8)]),
+                                         {"key": "both_teams_to_score", "outcomes": [{"name": "Yes", "price": 1.80}, {"name": "No", "price": 2.05}]}]},
+        {"key": "sts", "markets": [ou("totals", [(2.5, 1.90, 1.85)]),
+                                   {"key": "double_chance", "outcomes": [{"name": "Arsenal or Draw", "price": 1.30}, {"name": "Arsenal or Chelsea", "price": 1.35},
+                                                                         {"name": "Draw or Chelsea", "price": 1.95}]}]},
+        {"key": "fortuna_pl", "markets": [ou("totals", [(2.5, 1.97, 1.80)])]}]}
+    calls = []
+
+    class Bad(Exception):
+        response = type("R", (), {"status_code": 400})()
+
+    def fake(url, params):
+        calls.append(params["markets"])
+        if "nieznany" in params["markets"]:
+            raise Bad()
+        assert url.endswith("/sports/soccer_epl/events/ev10/odds"), url
+        return event
+    px.KEYS["faule"] = "nieznany"   # klucz, którego PropLine nie zna → pominięty, reszta działa
+    try:
+        msg = px.fetch(con, now, fake)
+    finally:
+        del px.KEYS["faule"]
+    assert "1 z 1 meczów" in msg and "nieznany" in msg, msg
+    rows = {(r["market"], r["line"], r["side"]): dict(r) for r in con.execute("SELECT * FROM pl_props")}
+    g = rows[("gole", 2.5, 0)]
+    assert g["pl"] == 1.97 and g["book"] == "fortuna_pl" and g["sts"] == 1.90 and g["pin"] == 1.95 and abs(g["fair"] - 0.5) < 1e-9
+    assert abs(rows[("gole", 3.5, 0)]["fair"] + rows[("gole", 3.5, 1)]["fair"] - 1) < 1e-9
+    assert rows[("rozne", 9.5, 0)]["pl"] is None and abs(rows[("rozne", 9.5, 0)]["fair"] - 0.5) < 1e-9 and ("rozne", 10.0, 1) in rows
+    assert rows[("kartki", 4.5, 1)]["fair"] > 0.5 and rows[("btts", 0.0, 0)]["fair"] > 0.5
+    dc = [rows[("dc", 0.0, i)] for i in range(3)]
+    assert [d["sts"] for d in dc] == [1.30, 1.35, 1.95]
+    f = con.execute("SELECT fair_h, fair_d, fair_a FROM pl_odds WHERE match_id=10").fetchone()
+    assert abs(dc[0]["fair"] - (f[0] + f[1])) < 1e-9 and abs(dc[2]["fair"] - (f[1] + f[2])) < 1e-9
+    lat = px.latest(con, now)
+    assert set(lat) == {10} and any(q[0] == 2.5 and q[1] == 0 and q[3] == "Fortuna" for q in lat[10]["gole"])
+    assert px.latest(con, now + timedelta(hours=40)) == {}   # stary odczyt nie trafia do aplikacji
+    # ponowny odczyt bez linii 3,5 → znika (komplet zastępuje poprzedni)
+    event["bookmakers"][0]["markets"][0] = ou("totals", [(2.5, 1.95, 1.95)])
+    px.fetch(con, now + timedelta(hours=1), fake)
+    assert not con.execute("SELECT 1 FROM pl_props WHERE market='gole' AND line=3.5").fetchone()
+    print("✓ PropLine: rynki dodatkowe (gole, BTTS, podwójna szansa, rożne, kartki)")
 
 
 def test_season_and_drift():
@@ -827,6 +894,7 @@ if __name__ == "__main__":
     test_stats_clv_versions()
     test_journal()
     test_propline()
+    test_propline_rynki()
     test_season_and_drift()
     test_kalendarz_i_powiadomienia()
     test_markets()

@@ -7,7 +7,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 from . import db, korekty, model as mdl, dashboard, odds, health, coupon, value, clv, journal, kalendarz, notify, markets
 from .config import LEAGUES, UPCOMING_DAYS, iso
-from .sources import football_data, football_data_csv, schedules, cups, weather, injuries, propline
+from .sources import football_data, football_data_csv, schedules, cups, weather, injuries, propline, propline_rynki
 
 
 def current_season(now):
@@ -91,6 +91,8 @@ def fetch_all(con, now):
         step("kursy przed meczem (football-data.co.uk)", football_data_csv.fetch_fixture_odds, con, fixture_odds)
     # STS, Fortuna, Superbet, LV BET, Totalbet i Pinnacle (PropLine, darmowy plan) – do wirtualnego dziennika
     step("kursy polskich bukmacherów (PropLine)", propline.fetch, con, now)
+    # gole O/U, obie strzelą, podwójna szansa, rożne, kartki – 1 zapytanie na mecz z najbliższych 60 h
+    step("kursy rynków dodatkowych (PropLine)", propline_rynki.fetch, con, now)
     step("geolokalizacja stadionów", weather.geocode_teams, con)
     step("pogoda", weather.fetch_weather, con)
     step("kontuzje (opcjonalnie)", injuries.fetch_injuries, con, season)

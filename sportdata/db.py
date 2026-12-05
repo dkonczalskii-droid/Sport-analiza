@@ -91,7 +91,19 @@ CREATE TABLE IF NOT EXISTS pl_odds (
     first_seen TEXT, updated_at TEXT, kickoff TEXT, n_books INTEGER,
     pl_h REAL, pl_d REAL, pl_a REAL,
     book_h TEXT, book_d TEXT, book_a TEXT,
-    fair_h REAL, fair_d REAL, fair_a REAL
+    fair_h REAL, fair_d REAL, fair_a REAL,
+    sts_h REAL, sts_d REAL, sts_a REAL,      -- kurs STS (Mój kupon: kurs u bukmachera właściciela)
+    sport TEXT, event_id TEXT                -- wydarzenie w PropLine (do zapytania o rynki dodatkowe)
+);
+-- Rynki dodatkowe z PropLine (sources/propline_rynki.py): gole O/U, obie strzelą, podwójna szansa, rożne, kartki.
+-- Też tylko OSTATNI odczyt przed meczem. side: 0 = Over/Tak/1X, 1 = Under/Nie/12, 2 = X2.
+CREATE TABLE IF NOT EXISTS pl_props (
+    match_id INTEGER, market TEXT, line REAL, side INTEGER,
+    updated_at TEXT,
+    pl REAL, book TEXT,      -- najlepszy kurs polskiego bukmachera
+    sts REAL,                -- kurs STS
+    pin REAL, fair REAL,     -- kurs Pinnacle i jego uczciwa szansa (bez marży)
+    PRIMARY KEY (match_id, market, line, side)
 );
 -- Statystyki rozegranych meczów z football-data.co.uk (sportdata/markets.py): rożne, kartki, faule, strzały.
 -- Klucz jak w `odds`; do meczu dopasowywane po dniu ±2. Ekstraklasa i puchary tych danych nie mają.
@@ -123,11 +135,12 @@ def connect(path=DB_PATH):
     migrate(con, (("odds", ("best_h", "best_d", "best_a", "avg_h", "avg_d", "avg_a", "ou_pre_o", "ou_pre_u", "ou_best_o",
                             "ou_best_u", "ou_cl_o", "ou_cl_u")),
                   ("predictions", ("m_home", "m_draw", "m_away", "blend_w", "model_version", "odds_h", "odds_d", "odds_a", "mkt_src")),
-                  ("value_bets", ("model_version", "book"))))
+                  ("value_bets", ("model_version", "book")),
+                  ("pl_odds", ("sts_h", "sts_d", "sts_a", "sport", "event_id"))))
     return con
 
 
-TEXT_COLS = {"model_version", "mkt_src", "book"}
+TEXT_COLS = {"model_version", "mkt_src", "book", "sport", "event_id"}
 
 
 def migrate(con, spec):
