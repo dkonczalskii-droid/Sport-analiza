@@ -156,6 +156,8 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
                             AND (status IN ('POSTPONED','CANCELLED') OR (status='FINISHED' AND home_goals IS NOT NULL))""",
                          (iso(now - timedelta(days=SCORES_DAYS)), iso(now + timedelta(days=UPCOMING_DAYS)))):
         scores[m["id"]] = [m["home_goals"], m["away_goals"]] if m["status"] == "FINISHED" else m["status"][0]
+    # sumy rożnych, kartek, fauli, strzałów tych meczów – rozliczanie takich typów we własnym kuponie
+    stats_done = {i: stat_done[i] for i in scores if i in stat_done}
 
     # skuteczność prognoz zapisanych przed meczem (na żywo, nie backtest)
     live = {"n": 0, "log_loss": 0.0, "brier": 0.0, "hits": 0,
@@ -245,8 +247,8 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
     warnings = list(warnings or []) + drift_warnings((backtest or {}).get("drift"))
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
                "problems": problems or [], "warnings": warnings or [],
-               "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "scores": scores, "hist": hist, "backtest": backtest, "live": live,
-               "markets": {"meta": {k: {"name": v["name"], "icon": v["icon"]} for k, v in markets_mod.MARKETS.items()},
+               "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "scores": scores, "stats": stats_done, "hist": hist, "backtest": backtest, "live": live,
+               "markets": {"meta": {k: {"name": v["name"], "icon": v["icon"], "r": v["r"]} for k, v in markets_mod.MARKETS.items()},
                            "backtest": stat.get("backtest")},
                "model": {"version": version(), "mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_edge_gross": VALUE_EDGE_GROSS, "tax": TAX, "value_odds": VALUE_ODDS,
                          "draw_gap": DRAW_GAP, "draw_flag": DRAW_FLAG,
