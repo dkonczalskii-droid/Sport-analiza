@@ -115,6 +115,8 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
             if f:
                 d["pl"] = {"odds": [round(x, 2) for x in f["best"]],
                            "book": [value_mod.book_name(b) for b in (f.get("book") or [None] * 3)]}
+                if f.get("sts"):   # kurs STS osobno (bukmacher właściciela)
+                    d["pl"]["sts"] = [round(x, 2) for x in f["sts"]]
         # kiedy nie ufać samemu modelowi (progi sprawdzone w backteście, zob. zakładka Model)
         warn = []
         if "pred" in d:
