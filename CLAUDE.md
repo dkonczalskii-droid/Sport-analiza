@@ -93,6 +93,15 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   przesunięcie remisu +0,0014, temperatura +0,0025, forma dom/wyjazd +0,0007, forma 5 meczów +0,0028, mecze bezpośrednie
   −0,0001, Elo +0,0016, half-life 60 dni +0,0002; na kursach rynku też nic. Remisy są skalibrowane (p(X) 23,5% vs 22,4%),
   „0 typów X” wynika z typowania najbardziej prawdopodobnego wyniku (X prawie nigdy nie jest najwyższy, nawet u rynku).
+- Typ 1X2 i remisy (od 5.12.2026, wersja 2026.12.6, `model.pick` / `model.draw_flag`): typ = najwyższa szansa, ale **X**, gdy
+  p(X) ≥ p(faworyta) − `DRAW_GAP` (6 pp); znacznik „🤝 mecz remisowy” przy p(X) ≥ `DRAW_FLAG` (30%). Prawdopodobieństwa bez zmian.
+  Używane w aplikacji (karta meczu, wynik ✓/✗, sekcja „Remisy” w zakładce Model, `backtest["draws"]`, `live.x_n`…), w .ics i ntfy.
+  Backtest 5.12.2026 na archiwum (mirror, 10 lig, 2019–26, 21 660 meczów, model walk-forward + Pinnacle pre, w = 0,05):
+  gap 4 pp → 1,0% meczów z X, −0,01 pp trafności; 6 pp → 3,1% (ok. 6 na 200), X trafiony 31,8%, −0,10 pp (95% ±0,25–0,28 – szum);
+  8 pp → 7,0%, −0,39 pp; p(X) ≥ 30% jako typ → −0,7 pp. 🤝 (górne 10% p(X)) remis w 31% vs 25% średnio; remis grany po średnim
+  kursie w tych meczach −15% po podatku (nie jest to sygnał do zakładu). Gole: xG 2,77 vs faktycznie 2,78 – model nie zawyża goli
+  (raport z 4.12: 2,92 vs 2,42 to 12 meczów, szum). Model zaniża p(X) o ok. 1,4 pp (23,9% vs 25,3%); korekta ×1,06 poprawia log-loss
+  samego modelu o 0,0008 (2023–26), ale prognoza łączona ≈ Pinnacle, więc nie wdrożona.
 - Value (od 1.12.2026, `sportdata/value.py`) = prognoza łączona × kurs odniesienia × 0,88 (podatek `TAX` 12%) − 1 ≥ `VALUE_EDGE` (2% po podatku, czyli ok. 16%
   przed: `VALUE_EDGE_GROSS`; od 2.12.2026, wcześniej 10% przed podatkiem = −3,2% po). Przy każdym nadchodzącym meczu
   `value.status` → `bet` w danych strony: „⛔ BRAK ZAKŁADU” z powodem (brak kursów / najlepsza przewaga po podatku).
