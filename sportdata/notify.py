@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from .config import LEAGUES, iso
 from .coupon import PL_TZ, LABELS
 from . import ulubione
+from .model import pick
 
 SERVER = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
 APP_URL = "https://dkonczalskii-droid.github.io/Sport-analiza/"
@@ -126,7 +127,7 @@ def evening(con, now, fav):
             line = f"{m['hs'] or m['hn']} {hg}:{ag} {m['as_'] or m['an']}"
             if m["p_home"] is not None:
                 r = 0 if hg > ag else 1 if hg == ag else 2
-                fav_pick = max(range(3), key=lambda i: (m["p_home"], m["p_draw"], m["p_away"])[i])
+                fav_pick = pick((m["p_home"], m["p_draw"], m["p_away"]))
                 line += " ✓ typ trafiony" if fav_pick == r else " ✗ typ nietrafiony"
             lines.append(line)
         parts.append("⭐ Wyniki ulubionych:\n" + "\n".join(lines))

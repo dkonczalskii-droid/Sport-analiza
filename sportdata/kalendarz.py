@@ -8,6 +8,7 @@ import shutil
 from datetime import datetime, timedelta
 from .config import DOCS_DIR, LEAGUES, iso
 from . import ulubione
+from .model import pick
 
 OUT = DOCS_DIR / "kalendarz"
 DAYS_BACK = 60          # ile dni wstecz trzymać rozegrane mecze w kalendarzu
@@ -55,7 +56,7 @@ def event(m, names, now_stamp):
             desc.append(f"Najbardziej prawdopodobny wynik: {m['top_score']}")
         if done:
             r = 0 if m["home_goals"] > m["away_goals"] else 1 if m["home_goals"] == m["away_goals"] else 2
-            fav = max(range(3), key=lambda i: (m["p_home"], m["p_draw"], m["p_away"])[i])
+            fav = pick((m["p_home"], m["p_draw"], m["p_away"]))
             desc.append("Typ modelu trafiony ✓" if fav == r else "Typ modelu nietrafiony ✗")
     if m["status"] in ("POSTPONED", "CANCELLED", "SUSPENDED"):
         desc.append("Mecz przełożony lub odwołany")

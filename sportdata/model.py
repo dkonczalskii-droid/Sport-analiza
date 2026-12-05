@@ -18,13 +18,14 @@ from .config import MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, 
 # Podbij MODEL_VERSION przy świadomej zmianie modelu i dopisz opis w MODEL_NOTES. Dodatkowo do wersji
 # doklejany jest skrót kodu modelu i jego parametrów – zmiana bez podbicia też da nową wersję, więc
 # prognozy z różnych wersji nigdy się nie pomieszają.
-MODEL_VERSION = "2026.12.5"
+MODEL_VERSION = "2026.12.6"
 MODEL_NOTES = {
     "2026.12.1": "Poisson atak/obrona, μ i H osobno dla lig, prognoza łączona z kursami (waga z backtestu)",
     "2026.12.2": "Marża zdejmowana z kursów metodą potęgową zamiast proporcjonalnej (mniej zawyżeni outsiderzy)",
     "2026.12.3": "Value liczone po podatku 12% (próg +2% po podatku zamiast +10% przed); przy meczu status „BRAK ZAKŁADU” z powodem",
     "2026.12.4": "Prognoza łączona z najświeższym kursem Pinnacle bez marży (PropLine, odczyt ≤ 36 h), gdy jest; inaczej średnia rynku „pre”",
     "2026.12.5": "Value i kupon liczone od najlepszego świeżego (≤ 36 h) kursu polskiego bukmachera z PropLine zamiast starej średniej „pre”; kupon tylko 1X2",
+    "2026.12.6": "Typ X, gdy remis jest najwyżej 6 pp za faworytem (DRAW_GAP), i znacznik 🤝 „mecz remisowy” przy p(X) ≥ 30% (DRAW_FLAG); prawdopodobieństwa bez zmian",
 }
 
 
@@ -154,6 +155,42 @@ class PoissonModel:
         base = mu * math.sqrt(H)
         return {t: {"xg_for": base * self.att[t], "xg_against": base * self.dfn[t],
                     "n": self.n_matches.get(t, 0)} for t in self.att}
+
+
+# Typ 1X2 (od 2026.12.6). Remis prawie nigdy nie jest najbardziej prawdopodobnym wynikiem (maks. p(X) ok. 33–36%),
+# więc „typ = najwyższa szansa” nie dawał ani jednego X. Backtest na archiwum football-data.co.uk 2019–26 (21 660 meczów,
+# 10 lig, model walk-forward + Pinnacle, 5.12.2026): X typowany, gdy p(X) ≥ p(faworyta) − DRAW_GAP. Przy 6 pp typ X
+# dostaje 3,1% meczów (ok. 6 na 200), X trafiony w 31,8%, trafność wszystkich typów 52,59% → 52,50% (−0,10 pp,
+# 95%: ±0,25 w 2019–23 i ±0,28 w 2023–26, czyli szum); 4 pp: 1,0% meczów, −0,01 pp; 8 pp: 7,0%, −0,39 pp;
+# p(X) ≥ 30% jako typ: −0,7 pp. Dlatego większy zbiór meczów „pod remis” jest tylko znacznikiem (DRAW_FLAG), nie typem:
+# 10% meczów z najwyższym p(X) kończy się remisem w 31% (średnio 25%).
+DRAW_GAP = 0.06
+DRAW_FLAG = 0.30
+
+
+def pick(probs, gap=DRAW_GAP):
+    """Typ 1X2 (0 = 1, 1 = X, 2 = 2): najbardziej prawdopodobny wynik, a remis także wtedy, gdy traci do faworyta ≤ gap."""
+    i = max(range(3), key=lambda k: probs[k])
+    return 1 if probs[1] >= probs[i] - gap - 1e-12 else i
+
+
+def draw_flag(probs, threshold=DRAW_FLAG):
+    """🤝 „mecz remisowy”: remis wyraźnie bardziej prawdopodobny niż zwykle (nie musi być typem)."""
+    return probs[1] >= threshold
+
+
+def draws_report(rows):
+    """rows: [(prognoza 1X2, wynik)] → typy X i znacznik 🤝 w backteście (porównanie z typem = najwyższa szansa)."""
+    n = len(rows)
+    if not n:
+        return None
+    argmax = sum(max(range(3), key=lambda k: p[k]) == r for p, r in rows)
+    xs = [r for p, r in rows if pick(p) == 1]
+    fl = [r for p, r in rows if draw_flag(p)]
+    return {"n": n, "draws": sum(r == 1 for _, r in rows), "acc_argmax": argmax / n,
+            "acc_pick": sum(pick(p) == r for p, r in rows) / n,
+            "x_n": len(xs), "x_hits": sum(r == 1 for r in xs),
+            "flag_n": len(fl), "flag_draws": sum(r == 1 for r in fl), "gap": DRAW_GAP, "flag": DRAW_FLAG}
 
 
 def outcome(hg, ag):
@@ -300,8 +337,9 @@ def backtest(matches, end_date, weeks=12, league_prior="default", clv_weeks=CLV_
 
     def add(s, pr, r):
         ll, br = score_probs(pr, r)
-        s[0] += ll; s[1] += br; s[2] += int(max(range(3), key=lambda i: pr[i]) == r)
+        s[0] += ll; s[1] += br; s[2] += int(pick(pr) == r)
 
+    draw_rows = []   # (prognoza modelu, rynek pre bez marży albo None, wynik) – typy X liczone na prognozie łączonej
     for w in range(max(weeks, clv_weeks or 0), 0, -1):
         start = end_date - timedelta(days=7 * w)
         stop = start + timedelta(days=7)
@@ -339,6 +377,7 @@ def backtest(matches, end_date, weeks=12, league_prior="default", clv_weeks=CLV_
                 lg.setdefault("market", acc()); lg.setdefault("model_m", acc()); lg["n_m"] = lg.get("n_m", 0) + 1
                 add(lg["market"], mp, r); add(lg["model_m"], probs, r)
             pre = market_probs(m.get("odds_pre"))
+            draw_rows.append((probs, pre, r))
             if pre:
                 calib["market"] += [(q, k == r) for k, q in enumerate(pre)]
                 drift_rows.append((w, probs, pre, r))
@@ -378,6 +417,8 @@ def backtest(matches, end_date, weeks=12, league_prior="default", clv_weeks=CLV_
            "trust": {k: {"n": t["n"], "model": t["model"] / t["n"], "market": t["market"] / t["n"]}
                      for k, t in trust.items() if t["n"]},
            "leagues": {}}
+    bw = out["blend"]["w"] if out["blend"] else 1.0
+    out["draws"] = draws_report([(blend(p, pre, bw) if pre else p, r) for p, pre, r in draw_rows])
     for c, lg in per_league.items():
         if c is None:
             continue

@@ -799,6 +799,18 @@ def test_finished_not_reverted():
     print("✓ zakończone mecze nie wracają do „nierozegranych”, korekty wyników")
 
 
+def test_typ_remisu():
+    from sportdata.model import pick, draw_flag, draws_report, DRAW_GAP
+    assert pick([0.50, 0.30, 0.20]) == 0 and pick([0.20, 0.30, 0.50]) == 2
+    assert pick([0.36, 0.33, 0.31]) == 1                       # remis 3 pp za faworytem → X
+    assert pick([0.40, 0.40 - DRAW_GAP, 0.20 + DRAW_GAP]) == 1  # dokładnie na progu → X
+    assert pick([0.45, 0.30, 0.25]) == 0                       # 15 pp straty → faworyt
+    assert draw_flag([0.35, 0.31, 0.34]) and not draw_flag([0.5, 0.25, 0.25])
+    r = draws_report([([0.36, 0.33, 0.31], 1), ([0.6, 0.25, 0.15], 0), ([0.4, 0.31, 0.29], 2)])
+    assert r["x_n"] == 1 and r["x_hits"] == 1 and r["flag_n"] == 2 and r["draws"] == 1
+    print("✓ typ X przy wyrównanym meczu, znacznik 🤝")
+
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
@@ -814,4 +826,5 @@ if __name__ == "__main__":
     test_kalendarz_i_powiadomienia()
     test_markets()
     test_finished_not_reverted()
+    test_typ_remisu()
     print("OK")

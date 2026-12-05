@@ -241,6 +241,18 @@ function modelNote(p) {
   return p && p.model ? `<span>sam model <b>${p.model.map(pct).join(" / ")}</b>${p.src === "pinnacle" ? " · rynek: Pinnacle (świeży)" : p.src === "avg" ? " · rynek: średnia kursów" : ""}</span>` : "";
 }
 
+// typ 1X2 (model.pick): najwyższa szansa, a X także wtedy, gdy remis traci do faworyta ≤ draw_gap (6 pp)
+function pickOf(p) {
+  if (p.pick != null) return p.pick;
+  const pr = [p.p_home, p.p_draw, p.p_away], i = pr.indexOf(Math.max(...pr));
+  return pr[1] >= pr[i] - (D.model.draw_gap ?? 0) - 1e-12 ? 1 : i;
+}
+const isDrawy = p => p.draw || p.p_draw >= (D.model.draw_flag ?? 1);
+function pickRow(p) {
+  const pk = pickOf(p), lab = ["1", "X", "2"][pk];
+  return `<span>Typ <b>${lab}</b>${pk === 1 ? " (wyrównany mecz)" : ""}</span>${isDrawy(p) ? `<span class="tag" title="Remis bardziej prawdopodobny niż zwykle">🤝 mecz remisowy</span>` : ""}`;
+}
+
 function byDay(list, render) {
   let out = "", last = "";
   for (const m of list) {
@@ -274,7 +286,7 @@ function upCard(m) {
       <div class="row"><div class="teams">${tm(m.home)}${tm(m.away)}</div>
         ${L ? `<div><div class="score">${L.hs}</div><div class="score">${L.as}</div></div>` : ""}
         <div class="meta">${L ? liveTag(L) : live ? '<span class="tag">LIVE</span>' : time(m.date)}<br>${esc(leagueName(m.comp))}</div></div>
-      ${p ? bar(p) + `<div class="stats">
+      ${p ? bar(p) + `<div class="stats">${pickRow(p)}
         <span>xG <b>${p.exp_home.toFixed(2)} – ${p.exp_away.toFixed(2)}</b></span>
         <span>Wynik <b>${esc(p.top_score)}</b></span>
         <span>Over 2.5 <b>${pct(p.p_over25)}</b></span>
@@ -294,9 +306,9 @@ function resCard(m) {
     const p = m.pred;
     let verdict = "";
     if (p) {
-      const pr = [p.p_home, p.p_draw, p.p_away], pick = pr.indexOf(Math.max(...pr));
+      const pr = [p.p_home, p.p_draw, p.p_away], pick = pickOf(p), lab = ["1", "X", "2"][pick];
       const res = m.hg > m.ag ? 0 : m.hg === m.ag ? 1 : 2;
-      verdict = `<div class="stats"><span class="${pick === res ? "hit" : "miss"}">${pick === res ? "✓ trafiony typ" : "✗ nietrafiony"}</span>
+      verdict = `<div class="stats"><span class="${pick === res ? "hit" : "miss"}">${pick === res ? `✓ trafiony typ ${lab}` : `✗ nietrafiony typ ${lab}`}</span>${isDrawy(p) ? `<span class="tag ${res === 1 ? "hit" : ""}">🤝 mecz remisowy${res === 1 ? " ✓" : ""}</span>` : ""}
         <span>szansa wyniku wg modelu <b>${pct(pr[res])}</b></span><span>xG <b>${p.exp_home.toFixed(1)}–${p.exp_away.toFixed(1)}</b></span></div>`;
       const v = m.value;
       if (v) verdict += `<div class="stats"><span class="${v.i === res ? "hit" : "miss"}">value ${["1", "X", "2"][v.i]} @ ${v.odds.toFixed(2)}: ${v.i === res ? `wygrany (+${(v.odds - 1).toFixed(2)} j.)` : "przegrany (−1 j.)"}</span></div>`;
@@ -530,6 +542,7 @@ function model() {
   if (l.market_n) {
     h += `<div class="kpis">${kpi(`${f3(l.model_ll_m)} / ${f3(l.market_ll)}` + (l.diff_ci ? `<span class="mut ci">różnica ${f3(l.model_ll_m - l.market_ll)} (${f3(l.diff_ci[0])}…${f3(l.diff_ci[1])})</span>` : ""), `log-loss prognoza / bukmacher (${l.market_n} meczów z kursami)`)}</div>`;
   }
+  h += drawsSection();
   h += valueLive();
   h += journalSection();
   h += clvSection();
@@ -677,6 +690,25 @@ function coupon() {
       ${b.max_dd != null ? kpi(`−${b.max_dd.toFixed(1)} j.`, `maks. spadek bilansu (seria ${b.lose_streak} przegranych)`) : ""}</div>
       <p class="note">Backtest: kupon z meczów jednego dnia, szanse z kursów sprzed meczu bez marży (prognoza łączona prawie się z nimi pokrywa). Nie uwzględnia ostrzeżeń ⚠️ ani pucharów.</p>`;
   if (past.length) h += `<div class="day">Historia</div><div class="grid">${past.map(c => couponCard(c, false)).join("")}</div>`;
+  return h;
+}
+
+// remisy: typ X przy wyrównanym meczu i znacznik 🤝 (model.pick / model.draw_flag) – na żywo i w backteście
+function drawsSection() {
+  const l = D.live, b = D.backtest && D.backtest.draws, M = D.model;
+  if (!(l && l.n) && !b) return "";
+  const r = (a, n) => n ? pct(a / n) : "–", p1 = x => (x * 100).toFixed(1).replace(".", ",") + "%";
+  const row = (name, x) => `<tr><td class="l">${name}</td><td>${x.n}</td><td>${x.draws} (${r(x.draws, x.n)})</td>
+    <td>${x.x_n}${x.x_n ? ` · trafione ${x.x_hits} (${r(x.x_hits, x.x_n)})` : ""}</td>
+    <td>${x.flag_n}${x.flag_n ? ` · remis ${x.flag_draws} (${r(x.flag_draws, x.flag_n)})` : ""}</td></tr>`;
+  let h = `<div class="day">Remisy: typ X i 🤝 mecze remisowe</div><div class="card"><table>
+    <tr><th class="l"></th><th>Mecze</th><th>Remisy</th><th>Typy X</th><th>🤝 mecze remisowe</th></tr>
+    ${l && l.n ? row("Na żywo (zapisane prognozy)", l) : ""}${b ? row(`Backtest ${D.backtest.weeks} tyg.`, b) : ""}</table>
+    ${b ? `<p class="note">Trafność typów w backteście: z typem X <b>${p1(b.acc_pick)}</b>, gdyby typować tylko najwyższą szansę ${p1(b.acc_argmax)}.</p>` : ""}
+    <p class="note">Remis prawie nigdy nie ma najwyższej szansy (zwykle 22–33%), więc typ „najbardziej prawdopodobny wynik” nigdy nie dawał X.
+    Teraz typ to <b>X</b>, gdy remis traci do faworyta najwyżej ${Math.round(M.draw_gap * 100)} pp: na 21,7 tys. meczów z lat 2019–26 to ok. 3 mecze na 100, X wchodził w 32% (średnio remis 25%), a trafność wszystkich typów zmieniła się o −0,1 pp, czyli w granicach przypadku.
+    Szersza reguła (X przy każdym p(X) ≥ ${Math.round(M.draw_flag * 100)}%) obniżała trafność o 0,7 pp, dlatego takie mecze dostają tylko znacznik
+    <b>🤝 mecz remisowy</b>: kończą się remisem w ok. 31% przypadków, przy średniej 25%. To nie jest sygnał do zakładu: remis grany po średnim kursie w tych meczach dawał w backteście ok. −15% po podatku.</p></div>`;
   return h;
 }
 
