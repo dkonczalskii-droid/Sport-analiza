@@ -251,10 +251,12 @@ const n1 = x => x.toFixed(1).replace(".", ",");
 function smRow(m) {
   if (!m.sm) return "";
   const M = D.markets.meta;
-  return `<details class="inj"><summary>📐 Rożne, kartki, faule, strzały</summary><div class="stats">${Object.keys(M).filter(k => m.sm[k]).map(k => {
-    const x = m.sm[k];
-    return `<span>${M[k].icon} ${esc(M[k].name)} <b>${n1(x.exp)}</b> <span class="mut">(liga ${n1(x.base)}) · Over ${n1(x.line)}: ${pct(x.p_over)}</span></span>`;
-  }).join("")}</div><p class="note">Oczekiwana suma w meczu. Tylko informacyjnie: brak kursów na te rynki, więc nie oceniamy value.</p></details>`;
+  const open = myOpen(m);   // przed meczem: przyciski Over/Under do własnego kuponu (kurs wpisuje się samemu)
+  return `<details class="inj" data-sm="${m.id}" ${SM_OPEN.has(m.id) ? "open" : ""}><summary>📐 Rożne, kartki, faule, strzały</summary>${Object.keys(M).filter(k => m.sm[k]).map(k => {
+    const x = m.sm[k], btn = (i, lab, p) => `<button class="pk ${inSlip(m.id, "SM:" + k, i) ? "on" : ""}" data-add="${m.id}|SM:${k}|${i}">${lab} ${n1(x.line)}<b>${pct(p)}</b></button>`;
+    return `<div class="stats"><span>${M[k].icon} ${esc(M[k].name)} <b>${n1(x.exp)}</b> <span class="mut">(liga ${n1(x.base)}) · Over ${n1(x.line)}: ${pct(x.p_over)}</span></span></div>
+      ${open ? `<div class="odds" style="margin-top:4px">${btn(0, "Over", x.p_over)}${btn(1, "Under", 1 - x.p_over)}</div>` : ""}`;
+  }).join("")}<p class="note">Oczekiwana suma w meczu. Brak kursów na te rynki, więc nie oceniamy value.${open ? " Dotknij Over/Under, żeby dodać typ do swojego kuponu (kurs wpiszesz sam, linię zmienisz w kuponie)." : ""}</p></details>`;
 }
 function smDone(m) {
   if (!m.sm_done) return "";
@@ -870,6 +872,16 @@ function calibChart(C) {
 // Szansa = prognoza (model połączony z kursami); łączna szansa = iloczyn (zakłada niezależność meczów).
 // Rozliczenie: wynik z D.scores (60 dni wstecz) albo D.results; mecz przełożony/odwołany albo bez wyniku 3 dni po terminie = zwrot (kurs 1).
 const MY_KEY = "sd-mycp", MK_LAB = { "1X2": ["1", "X", "2"], OU: ["Over 2,5", "Under 2,5"] };
+const SM_OPEN = new Set();   // otwarte karty „📐” (żeby nie zamykały się po dodaniu typu)
+// rożne, kartki, faule, strzały: P(suma > linia) z rozkładu ujemnego dwumianowego (jak markets.p_over w Pythonie)
+function nbOver(line, m, r) {
+  const p = r / (r + m);
+  let pk = Math.exp(r * Math.log(p)), cdf = pk;
+  for (let k = 1; k <= Math.floor(line); k++) { pk *= (k - 1 + r) / k * (1 - p); cdf += pk; }
+  return Math.min(1 - 1e-6, Math.max(1e-6, 1 - cdf));
+}
+const smKey = mk => mk.startsWith("SM:") ? mk.slice(3) : null;
+const smProb = l => { const p = nbOver(l.line, l.exp, D.markets.meta[smKey(l.mk)]?.r || 100); return l.pick === 0 ? p : 1 - p; };
 const MY = { slip: [], stake: 10, saved: [] };
 try { Object.assign(MY, JSON.parse(localStorage.getItem(MY_KEY) || "{}")); } catch (e) {}
 if (!Array.isArray(MY.slip)) MY.slip = [];
@@ -880,12 +892,17 @@ const pctS = x => x >= 0.995 || x < 0.01 ? (x * 100).toFixed(1).replace(".", ","
 const zl = x => x.toFixed(2).replace(".", ",") + " zł";
 const num = v => { const x = parseFloat(String(v).replace(",", ".")); return isFinite(x) ? x : null; };
 const myOpen = m => (m.status === "SCHEDULED" || m.status === "TIMED") && new Date(m.date) > new Date();
-const legLabel = l => MK_LAB[l.mk][l.pick];
+const legLabel = l => { const k = smKey(l.mk);
+  return k ? `${D.markets.meta[k]?.icon || ""} ${D.markets.meta[k]?.name || k} ${l.pick === 0 ? "Over" : "Under"} ${n1(l.line)}` : MK_LAB[l.mk][l.pick]; };
 const inSlip = (id, mk, pick) => MY.slip.some(l => l.id === id && (mk == null || (l.mk === mk && l.pick === pick)));
 
 // kurs i szansa dla typu z danych strony
 function myOffer(m, mk, pick) {
-  const p = m.pred;
+  const p = m.pred, k = smKey(mk);
+  if (k) {   // brak kursów na te rynki: kurs wpisuje się samemu
+    const x = m.sm && m.sm[k];
+    return { odds: null, book: null, src: null, prob: x ? (pick === 0 ? x.p_over : 1 - x.p_over) : null, line: x?.line, exp: x?.exp };
+  }
   if (mk === "1X2") {
     const prob = p ? [p.p_home, p.p_draw, p.p_away][pick] : null;
     if (m.pl) return { odds: m.pl.odds[pick], book: m.pl.book[pick] || "bukmacher PL", src: "pl", prob };
@@ -918,7 +935,9 @@ function myToggle(id, mk, pick) {
   MY.slip = MY.slip.filter(l => l.id !== id);   // jeden typ z meczu (bukmacherzy nie łączą typów z tego samego meczu)
   if (same < 0) {
     const o = myOffer(m, mk, pick);
-    MY.slip.push({ id, comp: m.comp, home: m.home, away: m.away, date: m.date, mk, pick, odds: o.odds, book: o.book, src: o.src, prob: o.prob });
+    MY.slip.push({ id, comp: m.comp, home: m.home, away: m.away, date: m.date, mk, pick, odds: o.odds, book: o.book, src: o.src, prob: o.prob,
+      ...(smKey(mk) ? { line: o.line, exp: o.exp } : {}) });
+    if (smKey(mk)) SM_OPEN.add(id);
     MY.slip.sort((a, b) => a.date.localeCompare(b.date));
   }
   mySave();
@@ -941,6 +960,13 @@ function legResult(l) {
   let sc = (D.scores || {})[l.id];
   if (sc == null) { const r = D.results.find(x => x.id === l.id); if (r && r.hg != null) sc = [r.hg, r.ag]; }
   if (sc === "P" || sc === "C") return { res: "void" };
+  const k = smKey(l.mk);
+  if (k && Array.isArray(sc)) {   // statystyki z plików football-data.co.uk przychodzą 1–3 dni po meczu
+    const v = (D.stats || {})[l.id]?.[k];
+    if (v != null) return { res: (v > l.line) === (l.pick === 0) ? "won" : "lost", hg: sc[0], ag: sc[1], val: v };
+    if (new Date(D.generated) - new Date(l.date) > 7 * 864e5) return { res: "void" };
+    return { res: "pending" };
+  }
   if (Array.isArray(sc)) {
     const [hg, ag] = sc, o = hg > ag ? 0 : hg === ag ? 1 : 2;
     const won = l.mk === "1X2" ? o === l.pick : (hg + ag > 2.5) === (l.pick === 0);
@@ -971,8 +997,9 @@ function mySettle() {
 }
 
 function myLegStatus(l) {
-  if (l.res === "won") return `<span class="hit">✓ ${l.hg}:${l.ag}</span>`;
-  if (l.res === "lost") return `<span class="miss">✗ ${l.hg}:${l.ag}</span>`;
+  const v = l.val != null ? ` (${l.val})` : "";
+  if (l.res === "won") return `<span class="hit">✓ ${l.hg}:${l.ag}${v}</span>`;
+  if (l.res === "lost") return `<span class="miss">✗ ${l.hg}:${l.ag}${v}</span>`;
   if (l.res === "void") return `<span>zwrot</span>`;
   const m = D.upcoming.find(x => x.id === l.id), L = m && liveOf(m);
   if (L && L.state === "in") return `<span class="tag live">${esc(L.hs)}:${esc(L.as)}</span>`;
@@ -1017,14 +1044,17 @@ function myCoupon() {
   if (!MY.slip.length) {
     h += `<div class="card"><h2 style="margin:0 0 6px;font-size:17px">Twój kupon jest pusty</h2>
       <p class="note">W zakładce <b>Mecze</b> albo <b>Dziś</b> dotknij typu przy meczu: <b>1 / X / 2</b> albo <b>O 2,5 / U 2,5</b> (Over/Under 2,5 gola).
+      Rożne, żółte kartki, faule i strzały: rozwiń „📐” przy meczu i dotknij Over albo Under.
       Typ wskoczy tutaj z kursem i szansą wg prognozy. Kurs możesz zmienić na taki, jaki widzisz u swojego bukmachera.</p>
       <div class="btns"><button class="btn pri" data-t="upcoming">📅 Wybierz mecze</button></div></div>`;
   } else {
     const legs = MY.slip.map((l, i) => `<div class="leg"><div class="teams">${tm(l.home)}${tm(l.away)}
-        <div class="stats" style="margin-top:2px"><span>${esc(leagueName(l.comp))} · ${legDate(l)}</span>${new Date(l.date) <= now ? `<span class="miss">mecz już się zaczął</span>` : ""}</div></div>
-        <div class="pick">typ <b>${esc(legLabel(l))}</b>${l.prob != null ? ` · ${pct(l.prob)}` : ""}<br>
+        <div class="stats" style="margin-top:2px"><span>${esc(leagueName(l.comp))} · ${legDate(l)}</span>${new Date(l.date) <= now ? `<span class="miss">mecz już się zaczął</span>` : ""}</div>
+        ${smKey(l.mk) ? `<div style="margin-top:6px;font-size:14px">typ <b>${esc(legLabel(l))}</b>${l.prob != null ? ` · ${pct(l.prob)}` : ""}</div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:4px;font-size:13px"><span class="mut">linia</span><button class="rm" data-line="${i}|-1" aria-label="Niższa linia">−</button><b>${n1(l.line)}</b><button class="rm" data-line="${i}|1" aria-label="Wyższa linia">+</button></div>` : ""}</div>
+        <div class="pick">${smKey(l.mk) ? "" : `typ <b>${esc(legLabel(l))}</b>${l.prob != null ? ` · ${pct(l.prob)}` : ""}<br>`}
           <input class="odds-in" inputmode="decimal" data-odds="${i}" value="${l.odds ? l.odds.toFixed(2).replace(".", ",") : ""}" placeholder="kurs" aria-label="kurs"><br>
-          <span class="mut">${srcTxt(l)}</span></div>
+          <span class="mut src">${srcTxt(l)}</span></div>
         <button class="rm" data-rm="${i}" aria-label="Usuń typ">✕</button></div>`).join("");
     const ok = myCanSave();
     h += `<div class="card"><div class="cp-head"><h2>Twój kupon</h2><span class="badge">${MY.slip.length} ${MY.slip.length === 1 ? "typ" : MY.slip.length < 5 ? "typy" : "typów"}</span></div>
@@ -1037,6 +1067,7 @@ function myCoupon() {
   }
   h += `<p class="note">Kupon zapisuje się tylko w tym urządzeniu (w aplikacji na ekranie początkowym), nie na serwerze – nie widać go na innym telefonie ani w Safari.
     Rozlicza się sam po wynikach (aktualizacja danych rano i wieczorem; Over/Under 2,5 = suma goli). Mecz przełożony albo bez wyniku 3 dni po terminie = zwrot (kurs 1).
+    Rożne, kartki, faule i strzały: suma obu drużyn z football-data.co.uk (przychodzi 1–3 dni po meczu; brak po 7 dniach = zwrot); kartki = tylko żółte, a bukmacher może liczyć je inaczej (np. czerwona = 2 kartki).
     Szansa = prognoza aplikacji (model połączony z kursami) dla każdego typu, pomnożona przez siebie. Wypłata liczona po podatku 12% od stawki.
     Aplikacja nie przyjmuje zakładów – kupon trzeba postawić samemu u bukmachera.</p>`;
   const open = MY.saved.filter(c => (c.status || "pending") === "pending"), done = MY.saved.filter(c => c.status && c.status !== "pending");
@@ -1060,6 +1091,11 @@ function myClick(b) {
   if (d.cpv) { S.cpView = d.cpv; S.myDel = null; return true; }
   if (d.goslip) { S.tab = "coupon"; S.cpView = "mine"; S.team = null; S.search = false; scrollTo(0, 0); return true; }
   if (d.rm != null) { MY.slip.splice(Number(d.rm), 1); mySave(); return true; }
+  if (d.line) {   // inna linia (np. rożne 10,5 zamiast 9,5): szansa liczona od nowa z tego samego rozkładu
+    const [i, step] = d.line.split("|").map(Number), l = MY.slip[i];
+    if (l && l.line + step > 0) { l.line += step; l.prob = smProb(l); mySave(); }
+    return true;
+  }
   if (d.myclear) { MY.slip = []; mySave(); return true; }
   if (d.mydelask) { S.myDel = Number(d.mydelask); return true; }
   if (d.mydelno) { S.myDel = null; return true; }
@@ -1095,7 +1131,7 @@ function myInput(el) {
   } else return;
   mySave();
   // tylko podsumowanie, komunikat i przycisk – całego widoku nie przerysowuję, żeby nie zgubić pola, w które wpisujesz
-  if (el.dataset.odds != null) { const src = el.parentElement.querySelector(".mut"); if (src) src.textContent = "Twój kurs"; }
+  if (el.dataset.odds != null) { const src = el.parentElement.querySelector(".src"); if (src) src.textContent = "Twój kurs"; }
   if ($("my-sum")) $("my-sum").innerHTML = mySumHtml();
   if ($("my-msg")) $("my-msg").innerHTML = myMsg();
   const ok = myCanSave(), b = $("my-save");
@@ -1162,6 +1198,7 @@ document.addEventListener("click", e => {
   if (b.dataset.t) { S.tab = b.dataset.t; S.team = null; S.search = false; scrollTo(0, 0); }
   save(); render();
 });
+document.addEventListener("toggle", e => { const id = e.target.dataset?.sm; if (id) e.target.open ? SM_OPEN.add(Number(id)) : SM_OPEN.delete(Number(id)); }, true);
 document.addEventListener("input", e => { if (e.target.id === "q") $("qres").innerHTML = searchList(e.target.value); else myInput(e.target); });
 
 // tryb aplikacji: działanie offline (service worker) i informacja o braku sieci

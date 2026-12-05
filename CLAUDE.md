@@ -142,6 +142,10 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   wypłata po podatku 12%. Zapis w localStorage `sd-mycp` (tylko to urządzenie). Rozliczenie w przeglądarce po `scores`
   w danych strony (`dashboard.SCORES_DAYS` = 60 dni: [gole, gole] albo „P”/„C” = przełożony/odwołany → zwrot); bez wyniku
   3 dni po terminie = zwrot. Wynik typu raz ustalony zostaje zapisany w telefonie.
+  Od 5.12.2026 także rożne / żółte kartki / faule / strzały (Over/Under w rozwijanym „📐”, typ `SM:<rynek>`): linia jak
+  w `markets` (średnia ligi w dół + 0,5), w kuponie zmieniana −/+, szansa liczona w JS z tego samego ujemnego dwumianu
+  (`nbOver`, `r` w `markets.meta`), kurs zawsze wpisywany ręcznie (brak kursów). Rozliczenie po `stats` w danych strony
+  (`markets.by_match`, suma obu drużyn, 60 dni); brak statystyk 7 dni po meczu = zwrot.
 - Aplikacja (od 1.12.2026): zakładka „Dziś” (domyślna; ulubione drużyny, dzisiejsze mecze), strona drużyny po dotknięciu
   nazwy (miejsce, siła, ostatnie mecze z `hist` w danych strony – `dashboard.HIST` = 8, najbliższe mecze), ulubione ⭐
   w localStorage (`S.fav`, filtr „Ulubione”), wyszukiwarka 🔍, wykres kalibracji w zakładce Model (`backtest.calibration`,
