@@ -882,12 +882,14 @@ function nbOver(line, m, r) {
 }
 const smKey = mk => mk.startsWith("SM:") ? mk.slice(3) : null;
 const smProb = l => { const p = nbOver(l.line, l.exp, D.markets.meta[smKey(l.mk)]?.r || 100); return l.pick === 0 ? p : 1 - p; };
-const MY = { slip: [], stake: 10, saved: [] };
+const MY = { slip: [], stake: 10, saved: [], pref: "best", real: false };   // pref: "best" (najlepszy kurs PL) / "sts"
 try { Object.assign(MY, JSON.parse(localStorage.getItem(MY_KEY) || "{}")); } catch (e) {}
 if (!Array.isArray(MY.slip)) MY.slip = [];
 if (!Array.isArray(MY.saved)) MY.saved = [];
 const mySave = () => { try { localStorage.setItem(MY_KEY, JSON.stringify(MY)); } catch (e) {} };
 const TAXR = () => 1 - (D.model.tax ?? 0.12);
+// wypłata po podatku: 12% od stawki, a od wygranej powyżej 2280 zł dodatkowo 10% od całej kwoty
+const payTax = (stake, odds) => { const w = stake * TAXR() * odds; return w > 2280 ? w * 0.9 : w; };
 const pctS = x => x >= 0.995 || x < 0.01 ? (x * 100).toFixed(1).replace(".", ",") + "%" : Math.round(x * 100) + "%";
 const zl = x => x.toFixed(2).replace(".", ",") + " zł";
 const num = v => { const x = parseFloat(String(v).replace(",", ".")); return isFinite(x) ? x : null; };
@@ -905,7 +907,9 @@ function myOffer(m, mk, pick) {
   }
   if (mk === "1X2") {
     const prob = p ? [p.p_home, p.p_draw, p.p_away][pick] : null;
-    if (m.pl) return { odds: m.pl.odds[pick], book: m.pl.book[pick] || "bukmacher PL", src: "pl", prob };
+    const sts = m.pl?.sts?.[pick] ?? null;
+    if (sts && MY.pref === "sts") return { odds: sts, book: "STS", src: "pl", prob, sts };
+    if (m.pl) return { odds: m.pl.odds[pick], book: m.pl.book[pick] || "bukmacher PL", src: "pl", prob, sts };
     if (m.odds) return { odds: m.odds[pick], book: null, src: "avg", prob };
     return { odds: null, book: null, src: null, prob };
   }
@@ -935,7 +939,7 @@ function myToggle(id, mk, pick) {
   MY.slip = MY.slip.filter(l => l.id !== id);   // jeden typ z meczu (bukmacherzy nie łączą typów z tego samego meczu)
   if (same < 0) {
     const o = myOffer(m, mk, pick);
-    MY.slip.push({ id, comp: m.comp, home: m.home, away: m.away, date: m.date, mk, pick, odds: o.odds, book: o.book, src: o.src, prob: o.prob,
+    MY.slip.push({ id, comp: m.comp, home: m.home, away: m.away, date: m.date, mk, pick, odds: o.odds, book: o.book, src: o.src, prob: o.prob, sts: o.sts ?? null,
       ...(smKey(mk) ? { line: o.line, exp: o.exp } : {}) });
     if (smKey(mk)) SM_OPEN.add(id);
     MY.slip.sort((a, b) => a.date.localeCompare(b.date));
@@ -980,6 +984,7 @@ function legResult(l) {
 function mySettle() {
   let ch = false;
   for (const c of MY.saved) {
+    if (c.manual) continue;   // zakład spoza aplikacji: wynik zaznacza właściciel
     for (const l of c.legs) {
       if (l.res && l.res !== "pending") continue;
       const r = legResult(l);
@@ -990,7 +995,7 @@ function mySettle() {
     if (st !== c.status) {
       c.status = st; ch = true;
       const k = myCalc(c.legs).odds || 1;
-      c.payout = st === "won" ? c.stake * TAXR() * k : st === "void" ? c.stake : 0;
+      c.payout = st === "won" ? payTax(c.stake, k) : st === "void" ? c.stake : 0;
     }
   }
   if (ch) mySave();
@@ -1015,13 +1020,30 @@ function mySumHtml() {
   return `<div class="cp-sum"><div><b>${c.odds ? c.odds.toFixed(2) : "–"}</b><span>kurs łączny</span></div>
       <div><b>${c.prob != null ? pctS(c.prob) : "–"}</b><span>szansa wg prognozy</span></div>
       <div><b class="${ev == null ? "" : ev >= 0 ? "hit" : "miss"}">${ev == null ? "–" : signPct(ev)}</b><span>oczekiwany wynik po podatku</span></div></div>
-    <p style="margin:6px 0 0">Do wypłaty przy wygranej: <b>${c.odds ? zl(st * t * c.odds) : "–"}</b> <span class="mut">(stawka ${zl(st)} − 12% podatku × kurs)</span></p>
+    <p style="margin:6px 0 0">Do wypłaty przy wygranej: <b>${c.odds ? zl(payTax(st, c.odds)) : "–"}</b> <span class="mut">(stawka ${zl(st)} − 12% podatku × kurs)</span></p>
     ${c.odds && st * t * c.odds > 2280 ? `<p class="note">Wygrana powyżej 2280 zł: bukmacher pobierze dodatkowo 10% podatku od całej wygranej.</p>` : ""}
     ${c.prob != null && c.prob > 0 ? `<p class="note">Mniej więcej 1 taki kupon na ${Math.max(1, Math.round(1 / c.prob))} wchodzi w całości.
       ${ev != null && ev < 0 ? "Oczekiwany wynik jest ujemny: marża bukmachera i podatek mnożą się przez liczbę meczów." : ""}</p>` : ""}`;
 }
 
+function myManualCard(c) {
+  const st = c.status || "pending";
+  const res = st === "won" ? `<p class="hit"><b>Wygrany: ${zl(c.payout)}</b> (zysk ${zl(c.payout - c.stake)})</p>`
+    : st === "lost" ? `<p class="miss"><b>Przegrany: −${zl(c.stake)}</b></p>` : st === "void" ? `<p>Zwrot stawki.</p>` : "";
+  const btns = st === "pending"
+    ? `<button class="btn" data-manres="${c.id}|won">✓ Wygrany</button><button class="btn" data-manres="${c.id}|lost">✗ Przegrany</button><button class="btn" data-manres="${c.id}|void">Zwrot</button>`
+    : `<button class="btn" data-manres="${c.id}|pending">↺ Zmień wynik</button>`;
+  return `<div class="card"><div class="cp-head"><h2>${new Date(c.created).toLocaleDateString("pl-PL", { day: "numeric", month: "long" })}, ${time(c.created)}</h2>
+      <span><span class="badge">STS</span> <span class="badge ${st}">${CP_ST[st]}</span></span></div>
+    <p style="margin:8px 0 4px"><b>${esc(c.desc || "zakład")}</b></p>
+    <div class="stats"><span>stawka <b>${zl(c.stake)}</b></span><span>kurs <b>${c.odds.toFixed(2)}</b></span>${st === "pending" ? `<span>do wypłaty <b>${zl(payTax(c.stake, c.odds))}</b></span>` : ""}<span class="mut">wpisany ręcznie</span></div>
+    ${res}<div class="btns">${btns}${myDelBtn(c)}</div></div>`;
+}
+const myDelBtn = c => S.myDel === c.id
+  ? `<button class="btn danger" data-mydel="${c.id}">Na pewno usunąć?</button><button class="btn" data-mydelno="1">Nie</button>`
+  : `<button class="btn" data-mydelask="${c.id}">🗑 Usuń</button>`;
 function mySavedCard(c) {
+  if (c.manual) return myManualCard(c);
   const k = myCalc(c.legs), st = c.status || "pending";
   const legs = c.legs.map(l => `<div class="leg"><div class="teams">${tm(l.home)}${tm(l.away)}
       <div class="stats" style="margin-top:2px"><span>${esc(leagueName(l.comp))} · ${legDate(l)}</span></div></div>
@@ -1029,11 +1051,9 @@ function mySavedCard(c) {
       <div class="st">${myLegStatus(l)}</div></div>`).join("");
   const res = st === "won" ? `<p class="hit"><b>Wygrany: ${zl(c.payout)}</b> (zysk ${zl(c.payout - c.stake)})</p>`
     : st === "lost" ? `<p class="miss"><b>Przegrany: −${zl(c.stake)}</b></p>` : st === "void" ? `<p>Wszystkie mecze odwołane – zwrot stawki.</p>` : "";
-  const del = S.myDel === c.id
-    ? `<button class="btn danger" data-mydel="${c.id}">Na pewno usunąć?</button><button class="btn" data-mydelno="1">Nie</button>`
-    : `<button class="btn" data-mydelask="${c.id}">🗑 Usuń</button>`;
-  return `<div class="card"><div class="cp-head"><h2>${new Date(c.created).toLocaleDateString("pl-PL", { day: "numeric", month: "long" })}, ${time(c.created)}</h2><span class="badge ${st}">${CP_ST[st]}</span></div>
-    <div class="stats"><span>stawka <b>${zl(c.stake)}</b></span><span>kurs <b>${k.odds ? k.odds.toFixed(2) : "–"}</b></span>${k.prob != null ? `<span>szansa <b>${pctS(k.prob)}</b></span>` : ""}${st === "pending" && k.odds ? `<span>do wypłaty <b>${zl(c.stake * TAXR() * k.odds)}</b></span>` : ""}</div>
+  const del = `<button class="btn" data-myreal="${c.id}">${c.real ? "Nie postawiłem w STS" : "Postawiłem w STS"}</button>` + myDelBtn(c);
+  return `<div class="card"><div class="cp-head"><h2>${new Date(c.created).toLocaleDateString("pl-PL", { day: "numeric", month: "long" })}, ${time(c.created)}</h2><span>${c.real ? `<span class="badge">STS</span> ` : ""}<span class="badge ${st}">${CP_ST[st]}</span></span></div>
+    <div class="stats"><span>stawka <b>${zl(c.stake)}</b></span><span>kurs <b>${k.odds ? k.odds.toFixed(2) : "–"}</b></span>${k.prob != null ? `<span>szansa <b>${pctS(k.prob)}</b></span>` : ""}${st === "pending" && k.odds ? `<span>do wypłaty <b>${zl(payTax(c.stake, k.odds))}</b></span>` : ""}</div>
     ${legs}${res}<div class="btns">${del}</div></div>`;
 }
 
@@ -1054,13 +1074,18 @@ function myCoupon() {
           <div style="display:flex;align-items:center;gap:8px;margin-top:4px;font-size:13px"><span class="mut">linia</span><button class="rm" data-line="${i}|-1" aria-label="Niższa linia">−</button><b>${n1(l.line)}</b><button class="rm" data-line="${i}|1" aria-label="Wyższa linia">+</button></div>` : ""}</div>
         <div class="pick">${smKey(l.mk) ? "" : `typ <b>${esc(legLabel(l))}</b>${l.prob != null ? ` · ${pct(l.prob)}` : ""}<br>`}
           <input class="odds-in" inputmode="decimal" data-odds="${i}" value="${l.odds ? l.odds.toFixed(2).replace(".", ",") : ""}" placeholder="kurs" aria-label="kurs"><br>
-          <span class="mut src">${srcTxt(l)}</span></div>
+          <span class="mut src">${srcTxt(l)}</span>${l.sts && Math.abs(l.sts - (l.odds || 0)) > 0.004 ? `<br><button class="btn" style="padding:3px 10px;font-size:12px;margin-top:3px" data-usests="${i}">STS ${l.sts.toFixed(2)}</button>` : ""}</div>
         <button class="rm" data-rm="${i}" aria-label="Usuń typ">✕</button></div>`).join("");
     const ok = myCanSave();
     h += `<div class="card"><div class="cp-head"><h2>Twój kupon</h2><span class="badge">${MY.slip.length} ${MY.slip.length === 1 ? "typ" : MY.slip.length < 5 ? "typy" : "typów"}</span></div>
+      <div class="stats" style="align-items:center;margin:6px 0"><span>Podpowiadaj kurs:</span>
+        <button class="btn ${MY.pref !== "sts" ? "pri" : ""}" style="padding:4px 10px;font-size:13px" data-pref="best">najlepszy PL</button>
+        <button class="btn ${MY.pref === "sts" ? "pri" : ""}" style="padding:4px 10px;font-size:13px" data-pref="sts">STS</button></div>
       ${legs}
       <div class="stake"><label for="my-stake">Stawka</label><input class="odds-in" id="my-stake" inputmode="decimal" value="${String(MY.stake).replace(".", ",")}"> zł</div>
       <div id="my-sum">${mySumHtml()}</div>
+      <label style="display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:14px"><input type="checkbox" id="my-real" ${MY.real ? "checked" : ""} style="width:20px;height:20px">
+        Postawiłem ten kupon w STS (liczy się do prawdziwego bilansu)</label>
       <div id="my-msg">${myMsg()}</div>
       <div class="btns"><button class="btn pri" id="my-save" data-mysave="1" ${ok ? "" : "disabled"} style="opacity:${ok ? 1 : .5}">💾 Zapisz kupon</button>
         <button class="btn" data-t="upcoming">➕ Dodaj mecze</button><button class="btn" data-myclear="1">Wyczyść</button></div></div>`;
@@ -1068,17 +1093,30 @@ function myCoupon() {
   h += `<p class="note">Kupon zapisuje się tylko w tym urządzeniu (w aplikacji na ekranie początkowym), nie na serwerze – nie widać go na innym telefonie ani w Safari.
     Rozlicza się sam po wynikach (aktualizacja danych rano i wieczorem; Over/Under 2,5 = suma goli). Mecz przełożony albo bez wyniku 3 dni po terminie = zwrot (kurs 1).
     Rożne, kartki, faule i strzały: suma obu drużyn z football-data.co.uk (przychodzi 1–3 dni po meczu; brak po 7 dniach = zwrot); kartki = tylko żółte, a bukmacher może liczyć je inaczej (np. czerwona = 2 kartki).
-    Szansa = prognoza aplikacji (model połączony z kursami) dla każdego typu, pomnożona przez siebie. Wypłata liczona po podatku 12% od stawki.
+    Szansa = prognoza aplikacji (model połączony z kursami) dla każdego typu, pomnożona przez siebie. Wypłata liczona po podatku 12% od stawki (i 10% od wygranej powyżej 2280 zł). Konta STS nie da się podłączyć (STS nie udostępnia API), więc postawione zakłady zaznaczasz sam.
     Aplikacja nie przyjmuje zakładów – kupon trzeba postawić samemu u bukmachera.</p>`;
+  h += `<details class="card" ${S.manOpen ? "open" : ""} data-man="1"><summary style="cursor:pointer;font-weight:600">➕ Zakład z STS spoza aplikacji</summary>
+    <p class="note">Np. inny rynek, mecz spoza naszych lig albo kupon zrobiony od razu w STS. Wynik zaznaczasz sam po meczu.</p>
+    <input class="search-in" id="man-desc" placeholder="Co obstawiłeś (np. Legia – Lech: obie strzelą)" maxlength="120">
+    <div class="stake"><label>Kurs</label><input class="odds-in" id="man-odds" inputmode="decimal" placeholder="1,85">
+      <label>Stawka</label><input class="odds-in" id="man-stake" inputmode="decimal" value="${String(MY.stake).replace(".", ",")}"> zł</div>
+    <div id="man-msg"></div><div class="btns"><button class="btn pri" data-manadd="1">💾 Dodaj zakład</button></div></details>`;
   const open = MY.saved.filter(c => (c.status || "pending") === "pending"), done = MY.saved.filter(c => c.status && c.status !== "pending");
+  const kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  const balance = (list, title) => {   // bilans rozliczonych (bez zwrotów); oczekiwane trafienia tylko dla kuponów z prognozą
+    const settled = list.filter(c => c.status && c.status !== "pending" && c.status !== "void");
+    if (!settled.length) return "";
+    const stake = settled.reduce((a, c) => a + c.stake, 0), back = settled.reduce((a, c) => a + c.payout, 0);
+    const won = settled.filter(c => c.status === "won").length, withP = settled.filter(c => !c.manual && myCalc(c.legs).prob != null);
+    const exp = withP.reduce((a, c) => a + myCalc(c.legs).prob, 0), pend = list.filter(c => (c.status || "pending") === "pending");
+    return `<div class="day">${title}</div><div class="kpis">${kpi(`${won} / ${settled.length}`, withP.length ? `trafione (oczekiwano ${exp.toFixed(1)} z ${withP.length} z prognozą)` : "trafione")}
+      ${kpi(zl(stake), "postawione")}${kpi(zl(back), "wypłacone (po podatku)")}${kpi(`<span class="${back - stake >= 0 ? "hit" : "miss"}">${back - stake >= 0 ? "+" : "−"}${zl(Math.abs(back - stake))}</span>`, `wynik (${stake ? signPct((back - stake) / stake) : "0%"} stawek)`)}
+      ${pend.length ? kpi(zl(pend.reduce((a, c) => a + c.stake, 0)), `w grze (${pend.length} ${pend.length === 1 ? "kupon" : "kupony"})`) : ""}</div>`;
+  };
+  h += balance(MY.saved.filter(c => c.real), "💰 Twoje zakłady w STS (prawdziwe pieniądze)");
   if (open.length) h += `<div class="day">Zapisane, jeszcze w grze</div><div class="grid">${open.map(mySavedCard).join("")}</div>`;
   if (done.length) {
-    const settled = done.filter(c => c.status !== "void"), stake = settled.reduce((a, c) => a + c.stake, 0);
-    const back = settled.reduce((a, c) => a + c.payout, 0), won = settled.filter(c => c.status === "won").length;
-    const exp = settled.reduce((a, c) => a + (myCalc(c.legs).prob ?? 0), 0);
-    const kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
-    if (settled.length) h += `<div class="day">Bilans Twoich kuponów</div><div class="kpis">${kpi(`${won} / ${settled.length}`, `trafione (oczekiwano ${exp.toFixed(1)})`)}
-      ${kpi(zl(stake), "postawione")}${kpi(zl(back), "wypłacone (po podatku)")}${kpi(`<span class="${back - stake >= 0 ? "hit" : "miss"}">${back - stake >= 0 ? "+" : "−"}${zl(Math.abs(back - stake))}</span>`, `wynik (${stake ? signPct((back - stake) / stake) : "0%"} stawek)`)}</div>`;
+    if (MY.saved.some(c => !c.real)) h += balance(MY.saved, "Wszystkie zapisane kupony (także niepostawione)");
     h += `<div class="day">Rozliczone</div><div class="grid">${done.sort((a, b) => b.id - a.id).map(mySavedCard).join("")}</div>`;
   }
   return h;
@@ -1089,6 +1127,31 @@ function myClick(b) {
   const d = b.dataset;
   if (d.add) { const [id, mk, pk] = d.add.split("|"); myToggle(Number(id), mk, Number(pk)); return true; }
   if (d.cpv) { S.cpView = d.cpv; S.myDel = null; return true; }
+  if (d.usests != null) { const l = MY.slip[Number(d.usests)]; if (l && l.sts) { l.odds = l.sts; l.book = "STS"; l.src = "pl"; mySave(); } return true; }
+  if (d.pref) {   // podpowiadany kurs: najlepszy polski bukmacher albo STS (typy z kursem wpisanym ręcznie zostają)
+    MY.pref = d.pref;
+    for (const l of MY.slip) {
+      if (l.src === "own" || l.mk !== "1X2") continue;
+      const m = D.upcoming.find(x => x.id === l.id);
+      if (m) { const o = myOffer(m, l.mk, l.pick); Object.assign(l, { odds: o.odds, book: o.book, src: o.src, sts: o.sts ?? null }); }
+    }
+    if (d.pref === "sts") MY.real = true;
+    mySave(); return true;
+  }
+  if (d.myreal) { const c = MY.saved.find(x => x.id === Number(d.myreal)); if (c) { c.real = !c.real; mySave(); } return true; }
+  if (d.manres) {
+    const [id, st] = d.manres.split("|"), c = MY.saved.find(x => x.id === Number(id));
+    if (c) { c.status = st; c.payout = st === "won" ? payTax(c.stake, c.odds) : st === "void" ? c.stake : 0; mySave(); }
+    return true;
+  }
+  if (d.manadd) {
+    const desc = $("man-desc").value.trim(), odds = num($("man-odds").value), stake = num($("man-stake").value);
+    if (!desc || !odds || odds < 1.01 || !stake || stake <= 0) {
+      $("man-msg").innerHTML = `<p class="miss">Wpisz, co obstawiłeś, kurs (co najmniej 1,01) i stawkę.</p>`; return "noop";
+    }
+    MY.saved.unshift({ id: Date.now(), created: new Date().toISOString(), manual: true, real: true, desc, odds, stake, status: "pending", legs: [] });
+    S.manOpen = false; mySave(); return true;
+  }
   if (d.goslip) { S.tab = "coupon"; S.cpView = "mine"; S.team = null; S.search = false; scrollTo(0, 0); return true; }
   if (d.rm != null) { MY.slip.splice(Number(d.rm), 1); mySave(); return true; }
   if (d.line) {   // inna linia (np. rożne 10,5 zamiast 9,5): szansa liczona od nowa z tego samego rozkładu
@@ -1102,7 +1165,7 @@ function myClick(b) {
   if (d.mydel) { MY.saved = MY.saved.filter(c => c.id !== Number(d.mydel)); S.myDel = null; mySave(); return true; }
   if (d.mysave) {
     if (!myCanSave()) return true;
-    MY.saved.unshift({ id: Date.now(), created: new Date().toISOString(), stake: MY.stake || 0, status: "pending",
+    MY.saved.unshift({ id: Date.now(), created: new Date().toISOString(), stake: MY.stake || 0, status: "pending", real: !!MY.real,
       legs: MY.slip.map(l => ({ ...l, res: "pending" })) });
     MY.slip = []; mySave(); scrollTo(0, 0); return true;
   }
@@ -1126,6 +1189,8 @@ function myInput(el) {
     const l = MY.slip[Number(el.dataset.odds)], x = num(el.value);
     if (!l) return;
     l.odds = x && x >= 1.01 ? x : null; l.src = "own"; l.book = null;
+  } else if (el.id === "my-real") {
+    MY.real = el.checked; mySave(); return;
   } else if (el.id === "my-stake") {
     const x = num(el.value); MY.stake = x && x > 0 ? x : 0;
   } else return;
@@ -1188,7 +1253,9 @@ document.addEventListener("click", e => {
   if (!b) return;
   if (b.id === "refresh") { b.classList.add("spin"); location.reload(); return; }
   if (b.id === "search") { S.search = true; S.team = null; scrollTo(0, 0); render(); return; }
-  if (myClick(b)) { save(); render(); return; }
+  const my = myClick(b);
+  if (my === "noop") return;   // np. błąd w formularzu: bez przerysowania, żeby nie zgubić wpisanych danych
+  if (my) { save(); render(); return; }
   if (b.dataset.back) { S.team = null; }
   if (b.dataset.fav) {
     const id = Number(b.dataset.fav);
@@ -1198,7 +1265,8 @@ document.addEventListener("click", e => {
   if (b.dataset.t) { S.tab = b.dataset.t; S.team = null; S.search = false; scrollTo(0, 0); }
   save(); render();
 });
-document.addEventListener("toggle", e => { const id = e.target.dataset?.sm; if (id) e.target.open ? SM_OPEN.add(Number(id)) : SM_OPEN.delete(Number(id)); }, true);
+document.addEventListener("change", e => { if (e.target.id === "my-real") myInput(e.target); });
+document.addEventListener("toggle", e => { if (e.target.dataset?.man) S.manOpen = e.target.open; const id = e.target.dataset?.sm; if (id) e.target.open ? SM_OPEN.add(Number(id)) : SM_OPEN.delete(Number(id)); }, true);
 document.addEventListener("input", e => { if (e.target.id === "q") $("qres").innerHTML = searchList(e.target.value); else myInput(e.target); });
 
 // tryb aplikacji: działanie offline (service worker) i informacja o braku sieci

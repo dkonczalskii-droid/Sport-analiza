@@ -609,6 +609,7 @@ def test_propline():
     lat = pr.latest(con)
     assert set(lat) == {10, 11} and lat[10]["best"] == [2.70, 3.30, 2.80] and lat[10]["book"] == ["sts", "fortuna_pl", "fortuna_pl"]
     assert abs(sum(lat[10]["fair"]) - 1) < 1e-9 and lat[10]["n_books"] == 2
+    assert lat[10]["sts"] == [2.70, 3.20, 2.70] and lat[11]["sts"] == [1.85, 3.40, 4.00]   # kurs STS osobno (Mój kupon)
     # brak klucza i brak podmiany = krok pomijany; wszystkie ligi z błędem = wyjątek (żółte ostrzeżenie)
     assert "pomijam" in pr.fetch(con, now) if not config.PROPLINE_API_KEY else True
     try:

@@ -19,6 +19,7 @@ from ..model import market_probs
 from .schedules import _norm
 
 API = "https://api.prop-line.com/v1"
+OWN_BOOK = "sts"   # bukmacher właściciela: jego kurs pokazywany osobno w „Moim kuponie”
 PL_BOOKS = {"sts": "STS", "fortuna_pl": "Fortuna", "superbet_pl": "Superbet", "lvbet": "LV BET", "totalbet": "Totalbet"}
 SHARP = "pinnacle"
 # nasze kody rozgrywek -> klucze sportów (nazwy z The Odds API; PropLine traktuje je jak aliasy).
@@ -77,7 +78,8 @@ def summarize(books):
                 best[k], best_book[k] = trio[k], key
     fair = market_probs(books.get(SHARP)) if books.get(SHARP) else None
     n = sum(1 for k in books if k in PL_BOOKS)
-    return {"best": best if all(best) else None, "book": best_book, "fair": fair, "n_books": n}
+    return {"best": best if all(best) else None, "book": best_book, "fair": fair, "n_books": n,
+            "sts": books.get(OWN_BOOK)}
 
 
 def _same(ext, names):
@@ -142,14 +144,15 @@ def fetch(con, now=None, get=None):
                 continue
             b, f, bk = s["best"] or [None] * 3, s["fair"] or [None] * 3, s["book"]
             con.execute("""INSERT INTO pl_odds (match_id, first_seen, updated_at, kickoff, n_books,
-                               pl_h, pl_d, pl_a, book_h, book_d, book_a, fair_h, fair_d, fair_a)
-                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                               pl_h, pl_d, pl_a, book_h, book_d, book_a, fair_h, fair_d, fair_a, sts_h, sts_d, sts_a)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                            ON CONFLICT(match_id) DO UPDATE SET updated_at=excluded.updated_at, kickoff=excluded.kickoff,
                                n_books=excluded.n_books, pl_h=excluded.pl_h, pl_d=excluded.pl_d, pl_a=excluded.pl_a,
                                book_h=excluded.book_h, book_d=excluded.book_d, book_a=excluded.book_a,
+                               sts_h=excluded.sts_h, sts_d=excluded.sts_d, sts_a=excluded.sts_a,
                                fair_h=COALESCE(excluded.fair_h, pl_odds.fair_h), fair_d=COALESCE(excluded.fair_d, pl_odds.fair_d),
                                fair_a=COALESCE(excluded.fair_a, pl_odds.fair_a)""",
-                        (mid, stamp, stamp, iso(ev["kickoff"]), s["n_books"], *b, *bk, *f))
+                        (mid, stamp, stamp, iso(ev["kickoff"]), s["n_books"], *b, *bk, *f, *(s["sts"] or [None] * 3)))
             saved += 1
             n_here += 1
         if not n_here:
@@ -183,5 +186,6 @@ def latest(con):
         fair = [r["fair_h"], r["fair_d"], r["fair_a"]]
         out[r["match_id"]] = {"best": best if all(best) else None, "book": [r["book_h"], r["book_d"], r["book_a"]],
                               "fair": fair if all(fair) else None, "n_books": r["n_books"],
+                              "sts": [r["sts_h"], r["sts_d"], r["sts_a"]] if r["sts_h"] and r["sts_d"] and r["sts_a"] else None,
                               "updated_at": r["updated_at"], "kickoff": r["kickoff"]}
     return out
