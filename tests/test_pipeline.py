@@ -442,7 +442,11 @@ def test_coupon():
     ups = [r for r in con.execute("SELECT * FROM matches WHERE status='TIMED' ORDER BY utc_date")
            if coupon.pl_day(datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00"))) >= start][:6]
     assert len(ups) == 6
-    when = datetime.fromisoformat(ups[0]["utc_date"].replace("Z", "+00:00")) - timedelta(hours=3)
+    # kupon tworzony o 0:30 czasu polskiego w dniu pierwszego meczu (bierze tylko mecze tego dnia)
+    first = datetime.fromisoformat(ups[0]["utc_date"].replace("Z", "+00:00"))
+    when = datetime.fromisoformat(coupon.pl_day(first)).replace(tzinfo=coupon.PL_TZ) + timedelta(minutes=30)
+    day_ids = {r["id"] for r in ups if coupon.pl_day(datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00"))) == coupon.pl_day(when)}
+    assert day_ids and all(coupon.pl_day(datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00"))) >= coupon.pl_day(when) for r in ups)
     for i, r in enumerate(ups):
         p = mod.predict(r["home_id"], r["away_id"], r["competition"])
         q = [p["p_home"], p["p_draw"], p["p_away"]]
@@ -473,6 +477,7 @@ def test_coupon():
     else:
         assert c["status"] == "pending" and 2 <= len(legs) <= coupon.LEGS
         assert ups[5]["id"] not in {l["match_id"] for l in legs}
+        assert {l["match_id"] for l in legs} <= day_ids                      # tylko mecze dnia kuponu
         assert all(l["market"] == "1X2" and l["book"] in ("STS", "Fortuna") for l in legs)
         assert all(l["prob"] >= coupon.MIN_PROB and l["odds"] >= coupon.MIN_ODDS for l in legs)
         assert abs(c["prob"] - __import__("math").prod(l["prob"] for l in legs)) < 1e-9

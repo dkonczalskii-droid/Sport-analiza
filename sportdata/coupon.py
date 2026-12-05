@@ -91,10 +91,10 @@ def choose(picks):
 
 
 def candidates(con, model, now, book, ou_w=None):
-    """Typy z meczów od teraz do końca jutra (czas polski), bez meczów z ostrzeżeniem, ze świeżym kursem PL:
+    """Typy z meczów od teraz do końca dnia kuponu (dziś, czas polski), bez meczów z ostrzeżeniem, ze świeżym kursem PL:
     [(id meczu, (rynek, typ, p, kurs), bukmacher)]. `ou_w` zostaje dla zgodności (O/U poza kuponem od 2026.12.5)."""
     pls = propline.latest(con)
-    end = datetime.fromisoformat(pl_day(now)).replace(tzinfo=PL_TZ) + timedelta(days=2)
+    end = datetime.fromisoformat(pl_day(now)).replace(tzinfo=PL_TZ) + timedelta(days=1)   # od 5.12.2026 tylko mecze dnia kuponu (jak w backteście)
     used = {r[0] for r in con.execute("""SELECT l.match_id FROM coupon_legs l JOIN coupons c ON c.day=l.day
                                          WHERE c.status='pending'""")}
     out = []

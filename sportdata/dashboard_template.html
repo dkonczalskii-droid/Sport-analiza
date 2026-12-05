@@ -661,7 +661,7 @@ function coupon() {
   const [last, ...rest] = C.coupons;
   const open = rest.filter(c => c.status === "pending"), past = rest.filter(c => c.status !== "pending" && c.status !== "none");
   let h = couponCard(last, true);
-  h += `<p class="note">Zasady: z meczów do końca jutra wybieram ${C.rules.legs} typy 1X2 o najwyższym prawdopodobieństwie, każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
+  h += `<p class="note">Zasady: z meczów dnia kuponu (czas polski) wybieram ${C.rules.legs} typy 1X2 o najwyższym prawdopodobieństwie, każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
     Kurs = najlepszy świeży (≤ 36 h) kurs polskiego bukmachera (STS, Fortuna, Superbet, LV BET, Totalbet); przy typie widać, u którego. Do 3.12.2026 kurs był średnią rynku, a kupon mógł mieć też Over/Under. Kupon zapisuję raz dziennie i potem go nie zmieniam. Wyniki odświeżają się przy każdej aktualizacji danych (rano i wieczorem), nie w czasie rzeczywistym.</p>`;
   if (open.length) h += `<div class="day">Jeszcze w grze</div><div class="grid">${open.map(c => couponCard(c, false)).join("")}</div>`;
   const s = C.stats, kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;

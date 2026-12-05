@@ -116,7 +116,8 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   (z pucharami, 1189 meczów) i „szczęście” = gole − 0,3 × strzały celne (archiwum 48 tys., vs Pinnacle) – zysk
   ≤ 0,0003 log-loss, nieistotny po korekcie na 4 testy, 0 meczów z przewagą ≥ 13,6% potrzebną po podatku.
 - Kupon dnia (`sportdata/coupon.py`, tabele `coupons` i `coupon_legs`, zakładka „Kupon”): raz dziennie (czas polski)
-  `LEGS` = 3 typy o najwyższym prawdopodobieństwie z meczów do końca jutra, rynek 1X2 (prognoza łączona; O/U 2,5 wypadło
+  `LEGS` = 3 typy o najwyższym prawdopodobieństwie z meczów dnia kuponu (od 5.12.2026; wcześniej do końca jutra,
+  przez co kupon z 4.12 miał same mecze sobotnie), rynek 1X2 (prognoza łączona; O/U 2,5 wypadło
   w 2026.12.5, bo PropLine pobieramy tylko dla 1X2), p ≥ `MIN_PROB` 0,55, kurs ≥ `MIN_ODDS` 1,25, bez meczów z ⚠️
   (rozbieżność liczona wobec `model.market_for`: świeży Pinnacle albo średnia). Kurs = najlepszy świeży (≤ 36 h) kurs
   polskiego bukmachera z PropLine, bukmacher w `coupon_legs.book` (typy mogą być u różnych bukmacherów); mecz bez
