@@ -11,6 +11,7 @@ from .model import (outcome, score_probs, pick, draw_flag, DRAW_GAP, DRAW_FLAG, 
 
 
 HIST = 8   # tyle ostatnich meczów drużyny trafia na stronę drużyny
+SCORES_DAYS = 60   # tyle dni wstecz trafia do „scores” (rozliczanie własnego kuponu w przeglądarce)
 
 
 def _norm(name):
@@ -109,6 +110,11 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
                                         preds[m["id"]].get("mkt_src"))
         if o and o.get("ou_pre"):
             d["ou"] = {"odds": [round(x, 2) for x in o["ou_pre"]], "market": market_probs2(o["ou_pre"])[0]}
+        if m["status"] in ("SCHEDULED", "TIMED"):   # własny kupon: najlepszy świeży kurs polskiego bukmachera (≤ 36 h)
+            f = value_mod.fresh(pls.get(m["id"]), now)
+            if f:
+                d["pl"] = {"odds": [round(x, 2) for x in f["best"]],
+                           "book": [value_mod.book_name(b) for b in (f.get("book") or [None] * 3)]}
         # kiedy nie ufać samemu modelowi (progi sprawdzone w backteście, zob. zakładka Model)
         warn = []
         if "pred" in d:
@@ -142,6 +148,14 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
     results = [match_row(m) for m in con.execute(
         """SELECT * FROM matches WHERE status='FINISHED' AND utc_date > ? ORDER BY utc_date DESC""",
         (iso(now - timedelta(days=10)),))]
+
+    # własny kupon (rozliczany w przeglądarce): wyniki i mecze odwołane z ostatnich SCORES_DAYS dni,
+    # żeby kupon zapisany w telefonie rozliczył się, nawet gdy aplikacja nie była otwierana przez kilka dni
+    scores = {}
+    for m in con.execute("""SELECT id, status, home_goals, away_goals FROM matches WHERE utc_date > ? AND utc_date < ?
+                            AND (status IN ('POSTPONED','CANCELLED') OR (status='FINISHED' AND home_goals IS NOT NULL))""",
+                         (iso(now - timedelta(days=SCORES_DAYS)), iso(now + timedelta(days=UPCOMING_DAYS)))):
+        scores[m["id"]] = [m["home_goals"], m["away_goals"]] if m["status"] == "FINISHED" else m["status"][0]
 
     # skuteczność prognoz zapisanych przed meczem (na żywo, nie backtest)
     live = {"n": 0, "log_loss": 0.0, "brier": 0.0, "hits": 0,
@@ -231,7 +245,7 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
     warnings = list(warnings or []) + drift_warnings((backtest or {}).get("drift"))
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
                "problems": problems or [], "warnings": warnings or [],
-               "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "hist": hist, "backtest": backtest, "live": live,
+               "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "scores": scores, "hist": hist, "backtest": backtest, "live": live,
                "markets": {"meta": {k: {"name": v["name"], "icon": v["icon"]} for k, v in markets_mod.MARKETS.items()},
                            "backtest": stat.get("backtest")},
                "model": {"version": version(), "mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_edge_gross": VALUE_EDGE_GROSS, "tax": TAX, "value_odds": VALUE_ODDS,

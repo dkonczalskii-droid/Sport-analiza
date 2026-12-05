@@ -144,6 +144,31 @@ details.sim summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .cp-sum div { background: var(--chip); border-radius: 10px; padding: 8px 4px; }
 .cp-sum b { display: block; font-size: 19px; }
 .cp-sum span { font-size: 11px; color: var(--muted); }
+/* własny kupon: wybór typów przy meczu, pasek kuponu nad menu, edycja kursu i stawki */
+.odds button.pk { flex: 1; border: 0; font: inherit; font-size: 12px; padding: 4px 0; border-radius: 8px; background: var(--chip);
+  color: var(--muted); line-height: 1.25; min-width: 0; }
+.odds button.pk b { display: block; color: var(--text); font-size: 13px; }
+.odds button.pk.val { background: var(--good); color: #fff; } .odds button.pk.val b { color: #fff; }
+.odds button.pk.on { background: var(--accent); color: #fff; }
+.odds button.pk.on b { color: #fff; }
+#slipbar { position: fixed; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); display: flex; justify-content: center;
+  padding: 0 12px 8px; pointer-events: none; }
+#slipbar button { pointer-events: auto; border: 0; background: var(--accent); color: #fff; font: inherit; font-size: 14px; font-weight: 600;
+  padding: 10px 16px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.25); max-width: 100%; }
+#slipbar[hidden] { display: none; }
+body.has-slip { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+.seg { display: flex; gap: 4px; background: var(--chip); border-radius: 12px; padding: 3px; margin: 8px 0; }
+.seg button { flex: 1; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; padding: 7px 0; border-radius: 9px; }
+.seg button.on { background: var(--card); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.odds-in { width: 64px; font: inherit; font-size: 16px; font-weight: 700; text-align: center; padding: 4px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); margin: 3px 0; }
+.stake { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; flex-wrap: wrap; }
+.stake .odds-in { width: 80px; }
+.rm { border: 0; background: var(--chip); color: var(--muted); width: 30px; height: 30px; border-radius: 50%; font-size: 14px; flex: none; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.btn.pri { background: var(--accent); color: #fff; font-weight: 600; }
+.btn.danger { background: var(--bad); color: #fff; }
+.badge.void { background: var(--chip); }
 </style>
 </head>
 <body>
@@ -156,6 +181,7 @@ details.sim summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 <div class="chips" id="chips"></div>
 <div class="warn" id="warn" hidden></div>
 <main id="main"></main>
+<div id="slipbar" hidden></div>
 <nav id="nav"></nav>
 <script>
 const D = /*__DATA__*/null;
@@ -164,7 +190,7 @@ const S = { tab: "today", league: "ALL", fav: [] };
 try { Object.assign(S, JSON.parse(localStorage.getItem("sd-state") || "{}")); } catch (e) {}
 if (!Array.isArray(S.fav)) S.fav = [];
 S.team = null; S.search = false;   // strona drużyny i wyszukiwarka nie są pamiętane między uruchomieniami
-const save = () => { try { localStorage.setItem("sd-state", JSON.stringify({ tab: S.tab, league: S.league, fav: S.fav })); } catch (e) {} };
+const save = () => { try { localStorage.setItem("sd-state", JSON.stringify({ tab: S.tab, league: S.league, fav: S.fav, cpView: S.cpView })); } catch (e) {} };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pct = x => Math.round(x * 100) + "%";
@@ -195,6 +221,7 @@ function bar(p) {
 
 // value liczone w Pythonie i zapisywane przed meczem: prognoza (model połączony z kursami) × najlepszy świeży kurs polskiego bukmachera × 0,88 − 1 ≥ próg
 function oddsRow(m) {
+  if (myOpen(m)) return pickButtons(m);   // przed meczem: przyciski typów do własnego kuponu (z kursami)
   if (!m.odds) return "";
   const v = m.value, lab = ["1", "X", "2"];
   const inv = m.odds.map(x => 1 / x), s = inv.reduce((a, b) => a + b, 0);
@@ -669,11 +696,18 @@ function couponCard(c, big) {
     ${legs}${res}</div>`;
 }
 function coupon() {
+  const seg = `<div class="seg"><button class="${S.cpView !== "mine" ? "on" : ""}" data-cpv="day">🎟️ Kupon dnia</button>
+    <button class="${S.cpView === "mine" ? "on" : ""}" data-cpv="mine">✍️ Mój kupon${MY.slip.length ? ` (${MY.slip.length})` : ""}</button></div>`;
+  return seg + (S.cpView === "mine" ? myCoupon() : dayCoupon());
+}
+function dayCoupon() {
   const C = D.coupon;
   if (!C || !C.coupons.length) return `<div class="empty">Pierwszy kupon pojawi się po najbliższej aktualizacji danych.</div>`;
   const [last, ...rest] = C.coupons;
   const open = rest.filter(c => c.status === "pending"), past = rest.filter(c => c.status !== "pending" && c.status !== "none");
   let h = couponCard(last, true);
+  const copy = last.status === "pending" && (last.legs || []).some(l => l.date && new Date(l.date) > new Date());
+  if (copy) h += `<div class="btns" style="margin:-2px 0 8px"><button class="btn" data-copyday="1">✍️ Przenieś do mojego kuponu</button></div>`;
   h += `<p class="note">Zasady: z meczów dnia kuponu (czas polski) wybieram ${C.rules.legs} typy 1X2 o najwyższym prawdopodobieństwie, każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
     Kurs = najlepszy świeży (≤ 36 h) kurs polskiego bukmachera (STS, Fortuna, Superbet, LV BET, Totalbet); przy typie widać, u którego. Do 3.12.2026 kurs był średnią rynku, a kupon mógł mieć też Over/Under. Kupon zapisuję raz dziennie i potem go nie zmieniam. Wyniki odświeżają się przy każdej aktualizacji danych (rano i wieczorem), nie w czasie rzeczywistym.</p>`;
   if (open.length) h += `<div class="day">Jeszcze w grze</div><div class="grid">${open.map(c => couponCard(c, false)).join("")}</div>`;
@@ -830,6 +864,250 @@ function calibChart(C) {
     <p class="note">Oś pozioma: prognoza, oś pionowa: jak często to się naprawdę zdarzyło. ${series.map(([, col, l]) => `<span style="color:${col}">●</span> ${l}`).join(" ")}. Im bliżej przerywanej przekątnej, tym uczciwsze procenty. Większa kropka = więcej przypadków.</p>`;
 }
 
+// ===== Mój kupon: składany ręcznie, zapisywany tylko w tym telefonie/tablecie (localStorage), rozliczany w przeglądarce =====
+// Typy: 1X2 i Over/Under 2,5 z nadchodzących meczów. Kurs podpowiadany: najlepszy świeży (≤ 36 h) kurs polskiego bukmachera
+// (D.upcoming[].pl), inaczej średnia rynku z football-data.co.uk; można go zmienić na kurs z własnego kuponu.
+// Szansa = prognoza (model połączony z kursami); łączna szansa = iloczyn (zakłada niezależność meczów).
+// Rozliczenie: wynik z D.scores (60 dni wstecz) albo D.results; mecz przełożony/odwołany albo bez wyniku 3 dni po terminie = zwrot (kurs 1).
+const MY_KEY = "sd-mycp", MK_LAB = { "1X2": ["1", "X", "2"], OU: ["Over 2,5", "Under 2,5"] };
+const MY = { slip: [], stake: 10, saved: [] };
+try { Object.assign(MY, JSON.parse(localStorage.getItem(MY_KEY) || "{}")); } catch (e) {}
+if (!Array.isArray(MY.slip)) MY.slip = [];
+if (!Array.isArray(MY.saved)) MY.saved = [];
+const mySave = () => { try { localStorage.setItem(MY_KEY, JSON.stringify(MY)); } catch (e) {} };
+const TAXR = () => 1 - (D.model.tax ?? 0.12);
+const pctS = x => x >= 0.995 || x < 0.01 ? (x * 100).toFixed(1).replace(".", ",") + "%" : Math.round(x * 100) + "%";
+const zl = x => x.toFixed(2).replace(".", ",") + " zł";
+const num = v => { const x = parseFloat(String(v).replace(",", ".")); return isFinite(x) ? x : null; };
+const myOpen = m => (m.status === "SCHEDULED" || m.status === "TIMED") && new Date(m.date) > new Date();
+const legLabel = l => MK_LAB[l.mk][l.pick];
+const inSlip = (id, mk, pick) => MY.slip.some(l => l.id === id && (mk == null || (l.mk === mk && l.pick === pick)));
+
+// kurs i szansa dla typu z danych strony
+function myOffer(m, mk, pick) {
+  const p = m.pred;
+  if (mk === "1X2") {
+    const prob = p ? [p.p_home, p.p_draw, p.p_away][pick] : null;
+    if (m.pl) return { odds: m.pl.odds[pick], book: m.pl.book[pick] || "bukmacher PL", src: "pl", prob };
+    if (m.odds) return { odds: m.odds[pick], book: null, src: "avg", prob };
+    return { odds: null, book: null, src: null, prob };
+  }
+  const prob = p && p.p_over25 != null ? (pick === 0 ? p.p_over25 : 1 - p.p_over25) : null;
+  if (m.ou) return { odds: m.ou.odds[pick], book: null, src: "avg", prob };
+  return { odds: null, book: null, src: null, prob };
+}
+
+// przyciski 1 / X / 2 / O / U przy meczu przed startem (dotknięcie = dodaj do kuponu albo usuń)
+function pickButtons(m) {
+  const v = m.value, inv = m.odds ? m.odds.map(x => 1 / x) : null, s = inv ? inv.reduce((a, b) => a + b, 0) : 1;
+  const btn = (mk, i, lab) => {
+    const o = myOffer(m, mk, i), on = inSlip(m.id, mk, i);
+    const tip = mk === "1X2" && inv ? `rynek ${pct(inv[i] / s)}` : o.prob != null ? `prognoza ${pct(o.prob)}` : "";
+    return `<button class="pk ${on ? "on" : ""} ${mk === "1X2" && v && v.i === i ? "val" : ""}" data-add="${m.id}|${mk}|${i}" title="${tip}">${lab}<b>${o.odds ? o.odds.toFixed(2) : o.prob != null ? pct(o.prob) : "+"}</b></button>`;
+  };
+  const val = v ? `<div class="stats"><span class="hit">value ${["1", "X", "2"][v.i]}: <b>+${Math.round(v.ev * 100)}%</b> po podatku przy kursie <b>${v.odds.toFixed(2)}</b>${v.book ? ` w ${esc(v.book)}` : " (średnia rynku)"}${v.max ? ` (najlepszy ${v.max.toFixed(2)})` : ""}</span></div>` : "";
+  const src = m.pl ? "kursy: najlepszy polski bukmacher" : m.odds ? "kursy: średnia rynku" : "";
+  return `<div class="odds">${[0, 1, 2].map(i => btn("1X2", i, ["1", "X", "2"][i])).join("")}${btn("OU", 0, "O 2,5")}${btn("OU", 1, "U 2,5")}</div>
+    <div class="stats"><span class="mut">➕ dotknij typu, żeby dodać go do swojego kuponu${src ? ` · ${src}` : ""}</span></div>${val}`;
+}
+
+function myToggle(id, mk, pick) {
+  const m = D.upcoming.find(x => x.id === id);
+  if (!m) return;
+  const same = MY.slip.findIndex(l => l.id === id && l.mk === mk && l.pick === pick);
+  MY.slip = MY.slip.filter(l => l.id !== id);   // jeden typ z meczu (bukmacherzy nie łączą typów z tego samego meczu)
+  if (same < 0) {
+    const o = myOffer(m, mk, pick);
+    MY.slip.push({ id, comp: m.comp, home: m.home, away: m.away, date: m.date, mk, pick, odds: o.odds, book: o.book, src: o.src, prob: o.prob });
+    MY.slip.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  mySave();
+}
+
+// łączny kurs i szansa; typy zwrócone liczą się jako kurs 1
+function myCalc(legs) {
+  let odds = 1, prob = 1, missing = false, n = 0;
+  for (const l of legs) {
+    if (l.res === "void") continue;
+    n++;
+    if (!l.odds || l.odds < 1.01) missing = true; else odds *= l.odds;
+    prob = prob == null || l.prob == null ? null : prob * l.prob;
+  }
+  return { odds: missing ? null : odds, prob: n ? prob : 1 };
+}
+
+// wynik typu: won / lost / void / pending (+ wynik meczu)
+function legResult(l) {
+  let sc = (D.scores || {})[l.id];
+  if (sc == null) { const r = D.results.find(x => x.id === l.id); if (r && r.hg != null) sc = [r.hg, r.ag]; }
+  if (sc === "P" || sc === "C") return { res: "void" };
+  if (Array.isArray(sc)) {
+    const [hg, ag] = sc, o = hg > ag ? 0 : hg === ag ? 1 : 2;
+    const won = l.mk === "1X2" ? o === l.pick : (hg + ag > 2.5) === (l.pick === 0);
+    return { res: won ? "won" : "lost", hg, ag };
+  }
+  const gen = new Date(D.generated);
+  if (gen - new Date(l.date) > 3 * 864e5 && !D.upcoming.some(x => x.id === l.id)) return { res: "void" };
+  return { res: "pending" };
+}
+// rozlicz zapisane kupony (wynik typu raz ustalony zostaje w telefonie, także gdy mecz wypadnie z danych strony)
+function mySettle() {
+  let ch = false;
+  for (const c of MY.saved) {
+    for (const l of c.legs) {
+      if (l.res && l.res !== "pending") continue;
+      const r = legResult(l);
+      if (r.res !== "pending") { Object.assign(l, r); ch = true; }
+    }
+    const rs = c.legs.map(l => l.res || "pending");
+    const st = rs.includes("lost") ? "lost" : rs.includes("pending") ? "pending" : rs.every(r => r === "void") ? "void" : "won";
+    if (st !== c.status) {
+      c.status = st; ch = true;
+      const k = myCalc(c.legs).odds || 1;
+      c.payout = st === "won" ? c.stake * TAXR() * k : st === "void" ? c.stake : 0;
+    }
+  }
+  if (ch) mySave();
+}
+
+function myLegStatus(l) {
+  if (l.res === "won") return `<span class="hit">✓ ${l.hg}:${l.ag}</span>`;
+  if (l.res === "lost") return `<span class="miss">✗ ${l.hg}:${l.ag}</span>`;
+  if (l.res === "void") return `<span>zwrot</span>`;
+  const m = D.upcoming.find(x => x.id === l.id), L = m && liveOf(m);
+  if (L && L.state === "in") return `<span class="tag live">${esc(L.hs)}:${esc(L.as)}</span>`;
+  if (new Date(l.date) < new Date()) return `<span>czeka na wynik</span>`;
+  return `<span>${time(l.date)}</span>`;
+}
+const legDate = l => new Date(l.date).toLocaleDateString("pl-PL", { weekday: "short", day: "numeric", month: "numeric" }) + " " + time(l.date);
+const srcTxt = l => l.src === "pl" ? esc(l.book) : l.src === "avg" ? "średnia rynku" : l.src === "own" ? "Twój kurs" : "wpisz kurs";
+
+function mySumHtml() {
+  const c = myCalc(MY.slip), t = TAXR(), st = MY.stake || 0;
+  const ev = c.odds && c.prob != null ? c.prob * c.odds * t - 1 : null;
+  return `<div class="cp-sum"><div><b>${c.odds ? c.odds.toFixed(2) : "–"}</b><span>kurs łączny</span></div>
+      <div><b>${c.prob != null ? pctS(c.prob) : "–"}</b><span>szansa wg prognozy</span></div>
+      <div><b class="${ev == null ? "" : ev >= 0 ? "hit" : "miss"}">${ev == null ? "–" : signPct(ev)}</b><span>oczekiwany wynik po podatku</span></div></div>
+    <p style="margin:6px 0 0">Do wypłaty przy wygranej: <b>${c.odds ? zl(st * t * c.odds) : "–"}</b> <span class="mut">(stawka ${zl(st)} − 12% podatku × kurs)</span></p>
+    ${c.odds && st * t * c.odds > 2280 ? `<p class="note">Wygrana powyżej 2280 zł: bukmacher pobierze dodatkowo 10% podatku od całej wygranej.</p>` : ""}
+    ${c.prob != null && c.prob > 0 ? `<p class="note">Mniej więcej 1 taki kupon na ${Math.max(1, Math.round(1 / c.prob))} wchodzi w całości.
+      ${ev != null && ev < 0 ? "Oczekiwany wynik jest ujemny: marża bukmachera i podatek mnożą się przez liczbę meczów." : ""}</p>` : ""}`;
+}
+
+function mySavedCard(c) {
+  const k = myCalc(c.legs), st = c.status || "pending";
+  const legs = c.legs.map(l => `<div class="leg"><div class="teams">${tm(l.home)}${tm(l.away)}
+      <div class="stats" style="margin-top:2px"><span>${esc(leagueName(l.comp))} · ${legDate(l)}</span></div></div>
+      <div class="pick">typ <b>${esc(legLabel(l))}</b><br>kurs <b>${l.odds.toFixed(2)}</b>${l.prob != null ? ` · ${pct(l.prob)}` : ""}</div>
+      <div class="st">${myLegStatus(l)}</div></div>`).join("");
+  const res = st === "won" ? `<p class="hit"><b>Wygrany: ${zl(c.payout)}</b> (zysk ${zl(c.payout - c.stake)})</p>`
+    : st === "lost" ? `<p class="miss"><b>Przegrany: −${zl(c.stake)}</b></p>` : st === "void" ? `<p>Wszystkie mecze odwołane – zwrot stawki.</p>` : "";
+  const del = S.myDel === c.id
+    ? `<button class="btn danger" data-mydel="${c.id}">Na pewno usunąć?</button><button class="btn" data-mydelno="1">Nie</button>`
+    : `<button class="btn" data-mydelask="${c.id}">🗑 Usuń</button>`;
+  return `<div class="card"><div class="cp-head"><h2>${new Date(c.created).toLocaleDateString("pl-PL", { day: "numeric", month: "long" })}, ${time(c.created)}</h2><span class="badge ${st}">${CP_ST[st]}</span></div>
+    <div class="stats"><span>stawka <b>${zl(c.stake)}</b></span><span>kurs <b>${k.odds ? k.odds.toFixed(2) : "–"}</b></span>${k.prob != null ? `<span>szansa <b>${pctS(k.prob)}</b></span>` : ""}${st === "pending" && k.odds ? `<span>do wypłaty <b>${zl(c.stake * TAXR() * k.odds)}</b></span>` : ""}</div>
+    ${legs}${res}<div class="btns">${del}</div></div>`;
+}
+
+function myCoupon() {
+  mySettle();
+  let h = "";
+  const now = new Date();
+  if (!MY.slip.length) {
+    h += `<div class="card"><h2 style="margin:0 0 6px;font-size:17px">Twój kupon jest pusty</h2>
+      <p class="note">W zakładce <b>Mecze</b> albo <b>Dziś</b> dotknij typu przy meczu: <b>1 / X / 2</b> albo <b>O 2,5 / U 2,5</b> (Over/Under 2,5 gola).
+      Typ wskoczy tutaj z kursem i szansą wg prognozy. Kurs możesz zmienić na taki, jaki widzisz u swojego bukmachera.</p>
+      <div class="btns"><button class="btn pri" data-t="upcoming">📅 Wybierz mecze</button></div></div>`;
+  } else {
+    const legs = MY.slip.map((l, i) => `<div class="leg"><div class="teams">${tm(l.home)}${tm(l.away)}
+        <div class="stats" style="margin-top:2px"><span>${esc(leagueName(l.comp))} · ${legDate(l)}</span>${new Date(l.date) <= now ? `<span class="miss">mecz już się zaczął</span>` : ""}</div></div>
+        <div class="pick">typ <b>${esc(legLabel(l))}</b>${l.prob != null ? ` · ${pct(l.prob)}` : ""}<br>
+          <input class="odds-in" inputmode="decimal" data-odds="${i}" value="${l.odds ? l.odds.toFixed(2).replace(".", ",") : ""}" placeholder="kurs" aria-label="kurs"><br>
+          <span class="mut">${srcTxt(l)}</span></div>
+        <button class="rm" data-rm="${i}" aria-label="Usuń typ">✕</button></div>`).join("");
+    const ok = myCanSave();
+    h += `<div class="card"><div class="cp-head"><h2>Twój kupon</h2><span class="badge">${MY.slip.length} ${MY.slip.length === 1 ? "typ" : MY.slip.length < 5 ? "typy" : "typów"}</span></div>
+      ${legs}
+      <div class="stake"><label for="my-stake">Stawka</label><input class="odds-in" id="my-stake" inputmode="decimal" value="${String(MY.stake).replace(".", ",")}"> zł</div>
+      <div id="my-sum">${mySumHtml()}</div>
+      <div id="my-msg">${myMsg()}</div>
+      <div class="btns"><button class="btn pri" id="my-save" data-mysave="1" ${ok ? "" : "disabled"} style="opacity:${ok ? 1 : .5}">💾 Zapisz kupon</button>
+        <button class="btn" data-t="upcoming">➕ Dodaj mecze</button><button class="btn" data-myclear="1">Wyczyść</button></div></div>`;
+  }
+  h += `<p class="note">Kupon zapisuje się tylko w tym urządzeniu (w aplikacji na ekranie początkowym), nie na serwerze – nie widać go na innym telefonie ani w Safari.
+    Rozlicza się sam po wynikach (aktualizacja danych rano i wieczorem; Over/Under 2,5 = suma goli). Mecz przełożony albo bez wyniku 3 dni po terminie = zwrot (kurs 1).
+    Szansa = prognoza aplikacji (model połączony z kursami) dla każdego typu, pomnożona przez siebie. Wypłata liczona po podatku 12% od stawki.
+    Aplikacja nie przyjmuje zakładów – kupon trzeba postawić samemu u bukmachera.</p>`;
+  const open = MY.saved.filter(c => (c.status || "pending") === "pending"), done = MY.saved.filter(c => c.status && c.status !== "pending");
+  if (open.length) h += `<div class="day">Zapisane, jeszcze w grze</div><div class="grid">${open.map(mySavedCard).join("")}</div>`;
+  if (done.length) {
+    const settled = done.filter(c => c.status !== "void"), stake = settled.reduce((a, c) => a + c.stake, 0);
+    const back = settled.reduce((a, c) => a + c.payout, 0), won = settled.filter(c => c.status === "won").length;
+    const exp = settled.reduce((a, c) => a + (myCalc(c.legs).prob ?? 0), 0);
+    const kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+    if (settled.length) h += `<div class="day">Bilans Twoich kuponów</div><div class="kpis">${kpi(`${won} / ${settled.length}`, `trafione (oczekiwano ${exp.toFixed(1)})`)}
+      ${kpi(zl(stake), "postawione")}${kpi(zl(back), "wypłacone (po podatku)")}${kpi(`<span class="${back - stake >= 0 ? "hit" : "miss"}">${back - stake >= 0 ? "+" : "−"}${zl(Math.abs(back - stake))}</span>`, `wynik (${stake ? signPct((back - stake) / stake) : "0%"} stawek)`)}</div>`;
+    h += `<div class="day">Rozliczone</div><div class="grid">${done.sort((a, b) => b.id - a.id).map(mySavedCard).join("")}</div>`;
+  }
+  return h;
+}
+
+// kliknięcia związane z własnym kuponem; true = obsłużone
+function myClick(b) {
+  const d = b.dataset;
+  if (d.add) { const [id, mk, pk] = d.add.split("|"); myToggle(Number(id), mk, Number(pk)); return true; }
+  if (d.cpv) { S.cpView = d.cpv; S.myDel = null; return true; }
+  if (d.goslip) { S.tab = "coupon"; S.cpView = "mine"; S.team = null; S.search = false; scrollTo(0, 0); return true; }
+  if (d.rm != null) { MY.slip.splice(Number(d.rm), 1); mySave(); return true; }
+  if (d.myclear) { MY.slip = []; mySave(); return true; }
+  if (d.mydelask) { S.myDel = Number(d.mydelask); return true; }
+  if (d.mydelno) { S.myDel = null; return true; }
+  if (d.mydel) { MY.saved = MY.saved.filter(c => c.id !== Number(d.mydel)); S.myDel = null; mySave(); return true; }
+  if (d.mysave) {
+    if (!myCanSave()) return true;
+    MY.saved.unshift({ id: Date.now(), created: new Date().toISOString(), stake: MY.stake || 0, status: "pending",
+      legs: MY.slip.map(l => ({ ...l, res: "pending" })) });
+    MY.slip = []; mySave(); scrollTo(0, 0); return true;
+  }
+  if (d.copyday) {
+    const last = D.coupon.coupons[0];
+    for (const l of last.legs) {
+      const m = D.upcoming.find(x => x.id === l.match);
+      if (!m || !myOpen(m)) continue;
+      const mk = l.market === "OU" ? "OU" : "1X2";
+      MY.slip = MY.slip.filter(x => x.id !== m.id);
+      MY.slip.push({ id: m.id, comp: m.comp, home: m.home, away: m.away, date: m.date, mk, pick: l.pick, odds: l.odds, book: l.book, src: l.book ? "pl" : "avg", prob: l.prob });
+    }
+    MY.slip.sort((a, b) => a.date.localeCompare(b.date));
+    S.cpView = "mine"; mySave(); scrollTo(0, 0); return true;
+  }
+  return false;
+}
+// wpisywanie kursu i stawki: zapis od razu, podsumowanie liczone na bieżąco (bez przerysowania pola, żeby nie zgubić kursora)
+function myInput(el) {
+  if (el.dataset.odds != null) {
+    const l = MY.slip[Number(el.dataset.odds)], x = num(el.value);
+    if (!l) return;
+    l.odds = x && x >= 1.01 ? x : null; l.src = "own"; l.book = null;
+  } else if (el.id === "my-stake") {
+    const x = num(el.value); MY.stake = x && x > 0 ? x : 0;
+  } else return;
+  mySave();
+  // tylko podsumowanie, komunikat i przycisk – całego widoku nie przerysowuję, żeby nie zgubić pola, w które wpisujesz
+  if (el.dataset.odds != null) { const src = el.parentElement.querySelector(".mut"); if (src) src.textContent = "Twój kurs"; }
+  if ($("my-sum")) $("my-sum").innerHTML = mySumHtml();
+  if ($("my-msg")) $("my-msg").innerHTML = myMsg();
+  const ok = myCanSave(), b = $("my-save");
+  if (b) { b.disabled = !ok; b.style.opacity = ok ? 1 : .5; }
+}
+const myCanSave = () => MY.slip.length > 0 && !!myCalc(MY.slip).odds && !MY.slip.some(l => new Date(l.date) <= new Date());
+function myMsg() {
+  if (MY.slip.some(l => new Date(l.date) <= new Date())) return `<p class="miss">Usuń mecze, które już się zaczęły, żeby zapisać kupon.</p>`;
+  if (!myCalc(MY.slip).odds) return `<p class="miss">Wpisz kurs przy każdym typie, żeby zapisać kupon.</p>`;
+  return "";
+}
+
 const VIEWS = { today, upcoming, results, table: tables, ratings, coupon, model };
 
 function render() {
@@ -855,6 +1133,14 @@ function render() {
   $("warn").hidden = !pr.length;
   $("warn").innerHTML = pr.length ? `<b>⚠ Problem z pobieraniem danych</b><ul>${pr.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : "";
   $("main").innerHTML = S.team != null ? teamView(S.team) : S.search ? searchView() : VIEWS[S.tab]();
+  // pasek „Mój kupon” nad menu, gdy w kuponie są typy (poza samym widokiem kuponu)
+  const showBar = MY.slip.length > 0 && !(S.tab === "coupon" && S.cpView === "mine" && !sub);
+  $("slipbar").hidden = !showBar;
+  document.body.classList.toggle("has-slip", showBar);
+  if (showBar) {
+    const c = myCalc(MY.slip), n = MY.slip.length;
+    $("slipbar").innerHTML = `<button data-goslip="1">🎟️ Mój kupon: ${n} ${n === 1 ? "typ" : n < 5 ? "typy" : "typów"} · kurs ${c.odds ? c.odds.toFixed(2) : "–"}${c.prob != null ? ` · szansa ${pctS(c.prob)}` : ""} ›</button>`;
+  }
   if (S.search) $("q").focus();
 }
 document.addEventListener("click", e => {
@@ -866,6 +1152,7 @@ document.addEventListener("click", e => {
   if (!b) return;
   if (b.id === "refresh") { b.classList.add("spin"); location.reload(); return; }
   if (b.id === "search") { S.search = true; S.team = null; scrollTo(0, 0); render(); return; }
+  if (myClick(b)) { save(); render(); return; }
   if (b.dataset.back) { S.team = null; }
   if (b.dataset.fav) {
     const id = Number(b.dataset.fav);
@@ -875,7 +1162,8 @@ document.addEventListener("click", e => {
   if (b.dataset.t) { S.tab = b.dataset.t; S.team = null; S.search = false; scrollTo(0, 0); }
   save(); render();
 });
-document.addEventListener("input", e => { if (e.target.id === "q") $("qres").innerHTML = searchList(e.target.value); });
+document.addEventListener("input", e => { if (e.target.id === "q") $("qres").innerHTML = searchList(e.target.value); else myInput(e.target); });
+
 // tryb aplikacji: działanie offline (service worker) i informacja o braku sieci
 const net = () => { $("offline").hidden = navigator.onLine; };
 addEventListener("online", net); addEventListener("offline", net); net();
