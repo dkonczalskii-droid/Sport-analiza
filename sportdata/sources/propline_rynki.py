@@ -110,7 +110,44 @@ def parse(ev, diag=None):
             out.setdefault((mk, line, side), {})[bk] = price
         else:
             dg["odrzucone"] = dg.get("odrzucone", 0) + 1
-    return out
+    return _consensus(out, dg)
+
+
+AGREE = 0.08   # bukmacherzy na tej samej linii: szansa Over (bez marży) nie może różnić się od mediany o więcej
+
+
+def _consensus(out, dg):
+    """Zgodność między bukmacherami (od 6.12.2026). Nawet spójna para Over/Under bywa z innego wariantu (np. Pinnacle
+    Under 0,5 po 2–4 = 1. połowa, a nie mecz), więc dla każdej linii liczymy szansę Over bez marży u każdego bukmachera:
+    przy ≥ 3 bukmacherach odpada ten, kto odbiega od mediany o > AGREE; przy 2 rozbieżnych – obaj (nie wiadomo, kto ma rację).
+    Podwójna szansa: to samo dla 1X."""
+    groups = {}
+    for (mk, line, side), books in out.items():
+        if side == 0:
+            groups.setdefault((mk, line), set()).update(books)
+    for (mk, line), books in groups.items():
+        p = {}
+        for bk in books:
+            if mk == "dc":
+                trio = [out.get((mk, line, s), {}).get(bk) for s in range(3)]
+                if all(trio):
+                    inv = [1 / x for x in trio]
+                    p[bk] = inv[0] / sum(inv) * 2
+            else:
+                o, u = out.get((mk, line, 0), {}).get(bk), out.get((mk, line, 1), {}).get(bk)
+                if o and u:
+                    p[bk] = market_probs2([o, u])[0]
+        if len(p) < 2:
+            continue
+        vals = sorted(p.values())
+        n = len(vals)
+        med = vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2
+        bad = [bk for bk, x in p.items() if abs(x - med) > AGREE] if n >= 3 else (list(p) if vals[-1] - vals[0] > AGREE else [])
+        for bk in bad:
+            for side in range(3 if mk == "dc" else 2):
+                out.get((mk, line, side), {}).pop(bk, None)
+            dg["niezgodne"] = dg.get("niezgodne", 0) + 1
+    return {k: v for k, v in out.items() if v}
 
 
 def summarize(prices):

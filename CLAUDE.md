@@ -193,6 +193,9 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   bukmachera Over 0,5 po 1,41 i Under 0,5 po 20; Pinnacle Under 0,5 po 2,11) → zielone „value” na 138 typach. Teraz
   odpadają wyniki z `description`, kilka różnych kursów na ten sam wynik u bukmachera i pary o marży poza `MARGIN2`
   (0,995–1,15; trójka podwójnej szansy `MARGIN3` 1,98–2,35). Liczniki w logu kroku („pominięte kursy: …”).
+  Przebieg 6.12 9:46: odrzucone 29, sprzeczne 721 – a i tak zostało 19 fałszywych „value” (np. Pinnacle Under 0,5 po 2–4 = zapewne
+  1. połowa). Dlatego też zgodność między bukmacherami (`_consensus`): szansa Over bez marży na linii, przy ≥ 3 bukmacherach odpada
+  odstający od mediany o > `AGREE` 8 pp, przy 2 rozbieżnych – obaj (licznik „niezgodne”).
 - Powiadomienia (`sportdata/notify.py`, od 2.12.2026): ntfy.sh, sekret `NTFY_TOPIC` (bez niego pomijane), API JSON
   (polskie znaki w tytule). Rano (przebieg przed 12:00 PL) podsumowanie: ulubione dziś z prognozą, kupon, najpewniejsze;
   wieczorem (od 18:00) wyniki ulubionych i rozliczenie kuponu; alarm o problemach z kontroli lig (priorytet 4).
