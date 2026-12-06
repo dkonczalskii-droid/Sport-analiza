@@ -5,7 +5,7 @@ import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
 from . import markets as markets_mod, season as season_mod, odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats
-from .sources import propline
+from .sources import propline, propline_rynki
 from .model import (outcome, score_probs, pick, draw_flag, DRAW_GAP, DRAW_FLAG, market_probs, market_probs2, version, VALUE_EDGE, VALUE_EDGE_GROSS, TAX, VALUE_ODDS,
                     TRUST_GAP, FEW_MATCHES, MODEL_NOTES)
 
@@ -75,6 +75,7 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
     inj = _injuries_by_team(con, teams)
     book = odds_mod.by_match(con)
     vbets = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM value_bets")}
+    pxs = propline_rynki.latest(con, now)   # gole O/U, BTTS, podwójna szansa, rożne, kartki (Mój kupon)
     pls = propline.latest(con)   # świeże kursy polskich bukmacherów – odniesienie dla value (value.reference)
     stat = stat or {}
     stat_pred = stat.get("pred") or {}   # rożne, kartki, faule, strzały: prognozy nadchodzących (markets.py)
@@ -117,6 +118,8 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
                            "book": [value_mod.book_name(b) for b in (f.get("book") or [None] * 3)]}
                 if f.get("sts"):   # kurs STS osobno (bukmacher właściciela)
                     d["pl"]["sts"] = [round(x, 2) for x in f["sts"]]
+            if m["id"] in pxs:   # rynki dodatkowe: [linia, strona, kurs PL, bukmacher, STS, Pinnacle, uczciwa szansa]
+                d["px"] = pxs[m["id"]]
         # kiedy nie ufać samemu modelowi (progi sprawdzone w backteście, zob. zakładka Model)
         warn = []
         if "pred" in d:

@@ -64,7 +64,7 @@ def parse_event(ev):
         kick = datetime.fromisoformat(ev["commence_time"].replace("Z", "+00:00"))
     except (KeyError, ValueError, AttributeError):
         kick = None
-    return {"home": home, "away": away, "kickoff": kick, "books": books}
+    return {"home": home, "away": away, "kickoff": kick, "books": books, "id": ev.get("id")}
 
 
 def summarize(books):
@@ -144,15 +144,18 @@ def fetch(con, now=None, get=None):
                 continue
             b, f, bk = s["best"] or [None] * 3, s["fair"] or [None] * 3, s["book"]
             con.execute("""INSERT INTO pl_odds (match_id, first_seen, updated_at, kickoff, n_books,
-                               pl_h, pl_d, pl_a, book_h, book_d, book_a, fair_h, fair_d, fair_a, sts_h, sts_d, sts_a)
-                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                               pl_h, pl_d, pl_a, book_h, book_d, book_a, fair_h, fair_d, fair_a, sts_h, sts_d, sts_a,
+                               sport, event_id)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                            ON CONFLICT(match_id) DO UPDATE SET updated_at=excluded.updated_at, kickoff=excluded.kickoff,
                                n_books=excluded.n_books, pl_h=excluded.pl_h, pl_d=excluded.pl_d, pl_a=excluded.pl_a,
                                book_h=excluded.book_h, book_d=excluded.book_d, book_a=excluded.book_a,
                                sts_h=excluded.sts_h, sts_d=excluded.sts_d, sts_a=excluded.sts_a,
+                               sport=excluded.sport, event_id=COALESCE(excluded.event_id, pl_odds.event_id),
                                fair_h=COALESCE(excluded.fair_h, pl_odds.fair_h), fair_d=COALESCE(excluded.fair_d, pl_odds.fair_d),
                                fair_a=COALESCE(excluded.fair_a, pl_odds.fair_a)""",
-                        (mid, stamp, stamp, iso(ev["kickoff"]), s["n_books"], *b, *bk, *f, *(s["sts"] or [None] * 3)))
+                        (mid, stamp, stamp, iso(ev["kickoff"]), s["n_books"], *b, *bk, *f, *(s["sts"] or [None] * 3),
+                         sport, ev["id"]))
             saved += 1
             n_here += 1
         if not n_here:

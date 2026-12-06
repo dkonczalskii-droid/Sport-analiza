@@ -151,6 +151,13 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   „Podpowiadaj kurs: najlepszy PL / STS” (`MY.pref`). Kupon z zaznaczonym „Postawiłem w STS” (`real`) i zakłady wpisane ręcznie
   (`manual`, opis + kurs + stawka, wynik zaznacza właściciel) tworzą bilans „💰 Twoje zakłady w STS”. Wypłata `payTax`:
   stawka × 0,88 × kurs, powyżej 2280 zł jeszcze −10%.
+  Więcej rynków (od 5.12.2026): rozwijane „🎯 Więcej rynków” przy nadchodzącym meczu – gole O/U 0,5–4,5 (typ `G` + `line`),
+  obie strzelą (`BTTS`), podwójna szansa (`DC`: 1X/12/X2), gole gospodarzy/gości O/U 0,5–2,5 (`TH`/`TA`). Szansa w JS:
+  Poisson z `pred.exp_home/exp_away` (sam model, jak `p_over25`/`p_btts`), podwójna szansa z prognozy łączonej 1X2.
+  Kurs: z `upcoming[].px` (rynki dodatkowe PropLine, niżej) – STS przy `MY.pref = "sts"`, inaczej najlepszy PL, inaczej
+  do wpisania; Pinnacle („P”) tylko do porównania. Zielony przycisk = najlepszy kurs PL × 0,88 × uczciwa szansa Pinnacle − 1
+  ≥ `value_edge` (jak dziennik „pl”, nie prognoza modelu). Linia całkowita i równy wynik = zwrot. Rożne/kartki w „📐”
+  pokazują linie Pinnacle i główną linię „Pinnacle uczciwie x% (model y%)”.
 - Aplikacja (od 1.12.2026): zakładka „Dziś” (domyślna; ulubione drużyny, dzisiejsze mecze), strona drużyny po dotknięciu
   nazwy (miejsce, siła, ostatnie mecze z `hist` w danych strony – `dashboard.HIST` = 8, najbliższe mecze), ulubione ⭐
   w localStorage (`S.fav`, filtr „Ulubione”), wyszukiwarka 🔍, wykres kalibracji w zakładce Model (`backtest.calibration`,
@@ -175,6 +182,13 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   (nadpisywany; regulamin PropLine zabrania publikowania zbiorów, a gałąź `data` jest publiczna). Dziennik: sposób „pl” =
   najlepszy kurs PL × szansa Pinnacle bez marży − 1 ≥ `EDGE`; CLV wobec ostatniego odczytu Pinnacle (2 przebiegi
   dziennie, więc przybliżenie zamknięcia). `journal.scan` = jak często najlepszy kurs PL bije uczciwą cenę (brutto i po podatku).
+  Rynki dodatkowe (`sources/propline_rynki.py`, tabela `pl_props`, od 5.12.2026): event odds (1 zapytanie na mecz,
+  id wydarzenia w `pl_odds.event_id`), mecze z najbliższych `HOURS` = 60 h, najwyżej `MAX_CALLS` = 250 na przebieg.
+  Klucze: totals, both_teams_to_score, double_chance, total_corners, total_cards (klucz odrzucony przez API – 400/422 –
+  jest pomijany do końca przebiegu). Wg stron PropLine (5.12.2026) rożne i kartki mają tylko Pinnacle i bukmacherzy
+  zagraniczni, nie STS/Fortuna/Superbet; fauli i strzałów meczu nie ma nikt. Uczciwa szansa: Pinnacle bez marży z pary
+  Over/Under (BTTS tak/nie); podwójna szansa z uczciwego 1X2 Pinnacle. Tylko ostatni odczyt (komplet zastępuje poprzedni),
+  do aplikacji tylko odczyty ≤ 36 h (`upcoming[].px`). The Odds API sprawdzone 5.12.2026: brak polskich bukmacherów.
 - Powiadomienia (`sportdata/notify.py`, od 2.12.2026): ntfy.sh, sekret `NTFY_TOPIC` (bez niego pomijane), API JSON
   (polskie znaki w tytule). Rano (przebieg przed 12:00 PL) podsumowanie: ulubione dziś z prognozą, kupon, najpewniejsze;
   wieczorem (od 18:00) wyniki ulubionych i rozliczenie kuponu; alarm o problemach z kontroli lig (priorytet 4).
