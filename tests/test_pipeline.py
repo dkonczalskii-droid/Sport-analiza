@@ -657,14 +657,15 @@ def test_propline_rynki():
     ou = lambda key, pts: {"key": key, "outcomes": [o for pt, a, b in pts for o in ({"name": "Over", "price": a, "point": pt},
                                                                                      {"name": "Under", "price": b, "point": pt})]}
     event = {"id": "ev10", "home_team": "Arsenal", "away_team": "Chelsea", "bookmakers": [
-        {"key": "pinnacle", "markets": [ou("totals", [(2.5, 1.95, 1.95), (3.5, 3.0, 1.40)]), ou("total_corners", [(9.5, 1.90, 1.90), (10.0, 2.1, 1.75)]),
+        {"key": "pinnacle", "markets": [ou("totals", [(2.5, 1.95, 1.95), (3.5, 3.0, 1.40), (4.5, 6.0, 1.13)]), ou("total_corners", [(9.5, 1.90, 1.90), (10.0, 2.1, 1.75)]),
                                          ou("total_cards", [(4.5, 2.0, 1.8)]),
                                          {"key": "both_teams_to_score", "outcomes": [{"name": "Yes", "price": 1.80}, {"name": "No", "price": 2.05}]}]},
         {"key": "sts", "markets": [ou("totals", [(2.5, 1.90, 1.85)]),
                                    {"key": "double_chance", "outcomes": [{"name": "Arsenal or Draw", "price": 1.30}, {"name": "Arsenal or Chelsea", "price": 1.35},
                                                                          {"name": "Draw or Chelsea", "price": 1.95}]}]},
         {"key": "fortuna_pl", "markets": [ou("totals", [(2.5, 1.97, 1.80), (0.5, 1.41, 20.0)])]},   # 0,5: para niemożliwa → odpada
-        {"key": "superbet_pl", "markets": [ou("totals", [(1.5, 1.30, 3.40), (1.5, 2.10, 1.70)]),       # dwa warianty 1,5 → odpada
+        {"key": "lvbet", "markets": [ou("totals", [(2.5, 1.92, 1.86), (4.5, 1.50, 2.50)])]},          # 4,5: niezgodne z Pinnacle → obaj odpadają
+        {"key": "superbet_pl", "markets": [ou("totals", [(1.5, 1.30, 3.40), (1.5, 2.10, 1.70), (2.5, 3.30, 1.30)]),   # 2,5: odstaje od 3 innych
                                            {"key": "totals", "outcomes": [{"name": "Over", "price": 9.0, "point": 3.5, "description": "Arsenal"}]}]}]}
     calls = []
 
@@ -682,12 +683,13 @@ def test_propline_rynki():
         msg = px.fetch(con, now, fake)
     finally:
         del px.KEYS["faule"]
-    assert "1 z 1 meczów" in msg and "nieznany" in msg and "odrzucone 2" in msg and "sprzeczne 2" in msg and "opis 1" in msg, msg
+    assert "1 z 1 meczów" in msg and "nieznany" in msg and "odrzucone 2" in msg and "sprzeczne 2" in msg and "opis 1" in msg and "niezgodne 3" in msg, msg
     rows = {(r["market"], r["line"], r["side"]): dict(r) for r in con.execute("SELECT * FROM pl_props")}
     g = rows[("gole", 2.5, 0)]
     assert g["pl"] == 1.97 and g["book"] == "fortuna_pl" and g["sts"] == 1.90 and g["pin"] == 1.95 and abs(g["fair"] - 0.5) < 1e-9
     assert abs(rows[("gole", 3.5, 0)]["fair"] + rows[("gole", 3.5, 1)]["fair"] - 1) < 1e-9
     assert ("gole", 0.5, 0) not in rows and ("gole", 1.5, 0) not in rows and rows[("gole", 3.5, 0)]["pl"] is None
+    assert ("gole", 4.5, 0) not in rows and rows[("gole", 2.5, 0)]["pl"] == 1.97 and rows[("gole", 2.5, 1)]["book"] == "lvbet"
     assert rows[("rozne", 9.5, 0)]["pl"] is None and abs(rows[("rozne", 9.5, 0)]["fair"] - 0.5) < 1e-9 and ("rozne", 10.0, 1) in rows
     assert rows[("kartki", 4.5, 1)]["fair"] > 0.5 and rows[("btts", 0.0, 0)]["fair"] > 0.5
     dc = [rows[("dc", 0.0, i)] for i in range(3)]
