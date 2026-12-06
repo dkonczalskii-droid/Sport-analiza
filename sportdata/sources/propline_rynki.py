@@ -54,11 +54,21 @@ def _side_dc(name, home, away):
     return None
 
 
-def parse(ev):
-    """Wydarzenie z rynkami -> {(rynek, linia, strona): {bukmacher: kurs}}; linia 0 dla BTTS i podwójnej szansy."""
+# Spójność kursów jednego bukmachera (5.12.2026: pierwszy przebieg dał w „totals” wymieszane warianty – np. Over 0,5
+# po 1,41 i Under 0,5 po 20 u tego samego bukmachera, co nie może być jednym rynkiem). Para Over/Under (tak/nie) musi mieć
+# marżę 1/o + 1/u w MARGIN2, trójka podwójnej szansy 1/1X + 1/12 + 1/X2 w MARGIN3 (uczciwie = 2); inaczej książka odpada.
+MARGIN2 = (0.995, 1.15)
+MARGIN3 = (1.98, 2.35)
+
+
+def parse(ev, diag=None):
+    """Wydarzenie z rynkami -> {(rynek, linia, strona): {bukmacher: kurs}}; linia 0 dla BTTS i podwójnej szansy.
+    Pomijane: wyniki z opisem (np. gole jednej drużyny, połowa – `description`), kilka różnych kursów na ten sam wynik
+    u jednego bukmachera i pary/trójki o niemożliwej marży. `diag` (słownik) zbiera liczniki do logu przebiegu."""
     home, away = ev.get("home_team"), ev.get("away_team")
     rev = {v: k for k, v in KEYS.items()}
-    out = {}
+    raw = {}   # (rynek, linia, strona, bukmacher) -> {kursy}
+    dg = diag if diag is not None else {}
     for b in ev.get("bookmakers") or []:
         for m in b.get("markets") or []:
             mk = rev.get(m.get("key"))
@@ -67,6 +77,9 @@ def parse(ev):
             for o in m.get("outcomes") or []:
                 price = propline.decimal(o.get("price"))
                 if not price:
+                    continue
+                if o.get("description"):
+                    dg["opis"] = dg.get("opis", 0) + 1
                     continue
                 if mk in ("gole", "rozne", "kartki"):
                     side, point = _side_ou(o.get("name")), o.get("point")
@@ -78,7 +91,25 @@ def parse(ev):
                 else:
                     side, line = _side_dc(o.get("name"), home, away), 0.0
                 if side is not None:
-                    out.setdefault((mk, line, side), {})[b.get("key")] = price
+                    raw.setdefault((mk, line, side, b.get("key")), set()).add(round(price, 3))
+    one = {}
+    for (mk, line, side, bk), ps in raw.items():
+        if len(ps) == 1:
+            one[(mk, line, side, bk)] = next(iter(ps))
+        else:
+            dg["sprzeczne"] = dg.get("sprzeczne", 0) + 1
+    out = {}
+    for (mk, line, side, bk), price in one.items():
+        if mk == "dc":
+            trio = [one.get((mk, line, s, bk)) for s in range(3)]
+            ok = all(trio) and MARGIN3[0] <= sum(1 / x for x in trio) <= MARGIN3[1]
+        else:
+            o, u = one.get((mk, line, 0, bk)), one.get((mk, line, 1, bk))
+            ok = bool(o and u) and MARGIN2[0] <= 1 / o + 1 / u <= MARGIN2[1]
+        if ok:
+            out.setdefault((mk, line, side), {})[bk] = price
+        else:
+            dg["odrzucone"] = dg.get("odrzucone", 0) + 1
     return out
 
 
@@ -128,6 +159,7 @@ def fetch(con, now=None, get=None):
     books = ",".join([*propline.PL_BOOKS, propline.SHARP])
     calls = saved = errors = 0
     dropped, probed = [], False
+    diag = {}
 
     def call(r, mks):
         nonlocal calls
@@ -163,9 +195,9 @@ def fetch(con, now=None, get=None):
             ev = ev[0] if ev else None
         if not ev or not isinstance(ev, dict):
             continue
-        rows = summarize(parse(ev))
-        if rows:   # komplet z tego odczytu zastępuje poprzedni (linie, których już nie ma, znikają)
-            con.execute("DELETE FROM pl_props WHERE match_id=?", (r["match_id"],))
+        rows = summarize(parse(ev, diag))
+        # komplet z tego odczytu zastępuje poprzedni (linie, których już nie ma albo nie przeszły sprawdzenia, znikają)
+        con.execute("DELETE FROM pl_props WHERE match_id=?", (r["match_id"],))
         dc = dc_fair([r["fair_h"], r["fair_d"], r["fair_a"]] if r["fair_h"] else None)
         for (mk, line, side), x in rows.items():
             if mk == "dc" and dc:
@@ -178,6 +210,8 @@ def fetch(con, now=None, get=None):
     if errors and errors == len(todo):
         raise RuntimeError(f"PropLine nie oddał rynków dodatkowych dla żadnego meczu ({calls} zapytań)")
     msg = f"{saved} z {len(todo)} meczów z rynkami dodatkowymi ({calls} zapytań)"
+    if diag:   # ile kursów odpadło przy sprawdzaniu spójności (do oceny w logu Actions)
+        msg += "; pominięte kursy: " + ", ".join(f"{k} {v}" for k, v in sorted(diag.items()))
     return msg + (f"; PropLine nie zna rynków: {', '.join(dropped)}" if dropped else "")
 
 

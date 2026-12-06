@@ -663,7 +663,9 @@ def test_propline_rynki():
         {"key": "sts", "markets": [ou("totals", [(2.5, 1.90, 1.85)]),
                                    {"key": "double_chance", "outcomes": [{"name": "Arsenal or Draw", "price": 1.30}, {"name": "Arsenal or Chelsea", "price": 1.35},
                                                                          {"name": "Draw or Chelsea", "price": 1.95}]}]},
-        {"key": "fortuna_pl", "markets": [ou("totals", [(2.5, 1.97, 1.80)])]}]}
+        {"key": "fortuna_pl", "markets": [ou("totals", [(2.5, 1.97, 1.80), (0.5, 1.41, 20.0)])]},   # 0,5: para niemożliwa → odpada
+        {"key": "superbet_pl", "markets": [ou("totals", [(1.5, 1.30, 3.40), (1.5, 2.10, 1.70)]),       # dwa warianty 1,5 → odpada
+                                           {"key": "totals", "outcomes": [{"name": "Over", "price": 9.0, "point": 3.5, "description": "Arsenal"}]}]}]}
     calls = []
 
     class Bad(Exception):
@@ -680,11 +682,12 @@ def test_propline_rynki():
         msg = px.fetch(con, now, fake)
     finally:
         del px.KEYS["faule"]
-    assert "1 z 1 meczów" in msg and "nieznany" in msg, msg
+    assert "1 z 1 meczów" in msg and "nieznany" in msg and "odrzucone 2" in msg and "sprzeczne 2" in msg and "opis 1" in msg, msg
     rows = {(r["market"], r["line"], r["side"]): dict(r) for r in con.execute("SELECT * FROM pl_props")}
     g = rows[("gole", 2.5, 0)]
     assert g["pl"] == 1.97 and g["book"] == "fortuna_pl" and g["sts"] == 1.90 and g["pin"] == 1.95 and abs(g["fair"] - 0.5) < 1e-9
     assert abs(rows[("gole", 3.5, 0)]["fair"] + rows[("gole", 3.5, 1)]["fair"] - 1) < 1e-9
+    assert ("gole", 0.5, 0) not in rows and ("gole", 1.5, 0) not in rows and rows[("gole", 3.5, 0)]["pl"] is None
     assert rows[("rozne", 9.5, 0)]["pl"] is None and abs(rows[("rozne", 9.5, 0)]["fair"] - 0.5) < 1e-9 and ("rozne", 10.0, 1) in rows
     assert rows[("kartki", 4.5, 1)]["fair"] > 0.5 and rows[("btts", 0.0, 0)]["fair"] > 0.5
     dc = [rows[("dc", 0.0, i)] for i in range(3)]

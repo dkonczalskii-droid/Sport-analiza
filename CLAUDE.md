@@ -189,6 +189,10 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   zagraniczni, nie STS/Fortuna/Superbet; fauli i strzałów meczu nie ma nikt. Uczciwa szansa: Pinnacle bez marży z pary
   Over/Under (BTTS tak/nie); podwójna szansa z uczciwego 1X2 Pinnacle. Tylko ostatni odczyt (komplet zastępuje poprzedni),
   do aplikacji tylko odczyty ≤ 36 h (`upcoming[].px`). The Odds API sprawdzone 5.12.2026: brak polskich bukmacherów.
+  Sprawdzanie spójności (od 6.12.2026, `parse`): pierwszy przebieg dał w „totals” wymieszane warianty (np. u jednego
+  bukmachera Over 0,5 po 1,41 i Under 0,5 po 20; Pinnacle Under 0,5 po 2,11) → zielone „value” na 138 typach. Teraz
+  odpadają wyniki z `description`, kilka różnych kursów na ten sam wynik u bukmachera i pary o marży poza `MARGIN2`
+  (0,995–1,15; trójka podwójnej szansy `MARGIN3` 1,98–2,35). Liczniki w logu kroku („pominięte kursy: …”).
 - Powiadomienia (`sportdata/notify.py`, od 2.12.2026): ntfy.sh, sekret `NTFY_TOPIC` (bez niego pomijane), API JSON
   (polskie znaki w tytule). Rano (przebieg przed 12:00 PL) podsumowanie: ulubione dziś z prognozą, kupon, najpewniejsze;
   wieczorem (od 18:00) wyniki ulubionych i rozliczenie kuponu; alarm o problemach z kontroli lig (priorytet 4).
