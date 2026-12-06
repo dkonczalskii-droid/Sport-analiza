@@ -91,7 +91,8 @@ CREATE TABLE IF NOT EXISTS pl_odds (
     first_seen TEXT, updated_at TEXT, kickoff TEXT, n_books INTEGER,
     pl_h REAL, pl_d REAL, pl_a REAL,
     book_h TEXT, book_d TEXT, book_a TEXT,
-    fair_h REAL, fair_d REAL, fair_a REAL
+    fair_h REAL, fair_d REAL, fair_a REAL,
+    sts_h REAL, sts_d REAL, sts_a REAL       -- kurs STS (Mój kupon: kurs u bukmachera właściciela)
 );
 -- Statystyki rozegranych meczów z football-data.co.uk (sportdata/markets.py): rożne, kartki, faule, strzały.
 -- Klucz jak w `odds`; do meczu dopasowywane po dniu ±2. Ekstraklasa i puchary tych danych nie mają.
@@ -123,7 +124,8 @@ def connect(path=DB_PATH):
     migrate(con, (("odds", ("best_h", "best_d", "best_a", "avg_h", "avg_d", "avg_a", "ou_pre_o", "ou_pre_u", "ou_best_o",
                             "ou_best_u", "ou_cl_o", "ou_cl_u")),
                   ("predictions", ("m_home", "m_draw", "m_away", "blend_w", "model_version", "odds_h", "odds_d", "odds_a", "mkt_src")),
-                  ("value_bets", ("model_version", "book"))))
+                  ("value_bets", ("model_version", "book")),
+                  ("pl_odds", ("sts_h", "sts_d", "sts_a"))))
     return con
 
 

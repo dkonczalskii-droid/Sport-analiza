@@ -146,6 +146,11 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   w `markets` (średnia ligi w dół + 0,5), w kuponie zmieniana −/+, szansa liczona w JS z tego samego ujemnego dwumianu
   (`nbOver`, `r` w `markets.meta`), kurs zawsze wpisywany ręcznie (brak kursów). Rozliczenie po `stats` w danych strony
   (`markets.by_match`, suma obu drużyn, 60 dni); brak statystyk 7 dni po meczu = zwrot.
+  Zakłady w STS (od 5.12.2026; konta STS nie da się podłączyć – brak publicznego API, logowanie hasłem łamie regulamin):
+  kurs STS 1X2 z PropLine zapisywany osobno (`pl_odds.sts_*`, `upcoming[].pl.sts`), przycisk „STS x,xx” przy typie i wybór
+  „Podpowiadaj kurs: najlepszy PL / STS” (`MY.pref`). Kupon z zaznaczonym „Postawiłem w STS” (`real`) i zakłady wpisane ręcznie
+  (`manual`, opis + kurs + stawka, wynik zaznacza właściciel) tworzą bilans „💰 Twoje zakłady w STS”. Wypłata `payTax`:
+  stawka × 0,88 × kurs, powyżej 2280 zł jeszcze −10%.
 - Aplikacja (od 1.12.2026): zakładka „Dziś” (domyślna; ulubione drużyny, dzisiejsze mecze), strona drużyny po dotknięciu
   nazwy (miejsce, siła, ostatnie mecze z `hist` w danych strony – `dashboard.HIST` = 8, najbliższe mecze), ulubione ⭐
   w localStorage (`S.fav`, filtr „Ulubione”), wyszukiwarka 🔍, wykres kalibracji w zakładce Model (`backtest.calibration`,
