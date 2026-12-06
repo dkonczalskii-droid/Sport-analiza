@@ -102,6 +102,14 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   kursie w tych meczach −15% po podatku (nie jest to sygnał do zakładu). Gole: xG 2,77 vs faktycznie 2,78 – model nie zawyża goli
   (raport z 4.12: 2,92 vs 2,42 to 12 meczów, szum). Model zaniża p(X) o ok. 1,4 pp (23,9% vs 25,3%); korekta ×1,06 poprawia log-loss
   samego modelu o 0,0008 (2023–26), ale prognoza łączona ≈ Pinnacle, więc nie wdrożona.
+  „🤝 Remisy dnia” (od 6.12.2026, tylko w przeglądarce, `drawsToday`/`drawOdds` w `dashboard_template.html`): w zakładce Dziś
+  3 nierozpoczęte dzisiejsze mecze z najwyższym p(X); próg „X opłaca się od” = (1 + `value_edge`) / (0,88 × p(X)) obok najlepszego
+  świeżego kursu PL (i STS); ✅ tylko przy świeżym Pinnacle w prognozie i kursie PL ≥ próg. Ten sam próg na karcie meczu z 🤝.
+  Powód – test 6.12.2026 (mirror, 17 lig, 2012–26, 80 370 meczów, p(X) = Pinnacle pre bez marży, cechy uczone do VI 2020,
+  test VII 2020–26): górne 10% p(X) → remis 33,6% (rynek 32,1%), górne 1% → 36,6%, top 3 dziennie w ligach aplikacji → 30%;
+  ROI X po podatku (średni kurs) zawsze ujemny (−12% w górnych 10%, każdy sezon −7…−20%). Cechy ponad kurs (Under, różnica sił,
+  odsetek remisów ligi, „remisowość” drużyn, końcówka sezonu/środek tabeli, AH 0, wszystko razem): Δ log-loss ≤ 0,0001 (szum).
+  Ligi „remisowe” (Serie B 32%, Segunda 30%) wyceniane poprawnie. Podwójna szansa i Under w meczach z wysokim p(X): −15…−17%.
 - Value (od 1.12.2026, `sportdata/value.py`) = prognoza łączona × kurs odniesienia × 0,88 (podatek `TAX` 12%) − 1 ≥ `VALUE_EDGE` (2% po podatku, czyli ok. 16%
   przed: `VALUE_EDGE_GROSS`; od 2.12.2026, wcześniej 10% przed podatkiem = −3,2% po). Przy każdym nadchodzącym meczu
   `value.status` → `bet` w danych strony: „⛔ BRAK ZAKŁADU” z powodem (brak kursów / najlepsza przewaga po podatku).

@@ -342,6 +342,34 @@ function pickRow(p) {
   const pk = pickOf(p), lab = ["1", "X", "2"][pk];
   return `<span>Typ <b>${lab}</b>${pk === 1 ? " (wyrównany mecz)" : ""}</span>${isDrawy(p) ? `<span class="tag" title="Remis bardziej prawdopodobny niż zwykle">🤝 mecz remisowy</span>` : ""}`;
 }
+// Remis: od jakiego kursu X się opłaca po podatku. Próg = (1 + value_edge) / (0,88 × p(X)), czyli jak typ value.
+// Zielony tylko przy świeżym Pinnacle w prognozie (jak value) i najlepszym kursie PL ≥ próg; inaczej próg orientacyjny.
+function drawOdds(m) {
+  const p = m.pred; if (!p) return null;
+  const need = (1 + (D.model.value_edge ?? 0.02)) / (TAXR() * p.p_draw);
+  const best = m.pl?.odds?.[1] || null, book = m.pl?.book?.[1] || null, sts = m.pl?.sts?.[1] || null;
+  return { need, best, book, sts, sure: p.src === "pinnacle", ok: !!(best && p.src === "pinnacle" && best >= need - 1e-9) };
+}
+function drawOddsNote(m) {
+  const o = drawOdds(m); if (!o) return "";
+  const cur = o.best ? ` · najlepszy PL <b class="${o.ok ? "hit" : ""}">${o.best.toFixed(2)}</b>${o.book ? ` (${esc(o.book)})` : ""}${o.sts && o.sts !== o.best ? ` · STS ${o.sts.toFixed(2)}` : ""}` : " · brak świeżego kursu PL";
+  return `<span>X opłaca się od kursu <b>${o.need.toFixed(2)}</b>${cur}${o.ok ? " ✅" : ""}</span>`;
+}
+// ☀️ Dziś: 3 mecze z najwyższą szansą remisu (archiwum 80 tys. meczów: remis w ok. 30% takich meczów, średnio 25%)
+function drawsToday(list) {
+  const top = list.filter(m => m.pred).sort((a, b) => b.pred.p_draw - a.pred.p_draw).slice(0, 3);
+  if (!top.length) return "";
+  const rows = top.map(m => {
+    const o = drawOdds(m), cur = o.best ? `<b class="${o.ok ? "hit" : ""}">${o.best.toFixed(2)}</b>${o.book ? ` <span class="mut">${esc(o.book)}</span>` : ""}${o.sts && o.sts !== o.best ? `<br><span class="mut">STS ${o.sts.toFixed(2)}</span>` : ""}` : `<span class="mut">brak</span>`;
+    return `<tr><td class="l" style="white-space:normal;max-width:none">${esc(T(m.home).name)} – ${esc(T(m.away).name)}<br><span class="mut">${time(m.date)} · ${esc(leagueName(m.comp))}</span></td>
+      <td><b>${pct(m.pred.p_draw)}</b></td><td>${o.need.toFixed(2)}${o.sure ? "" : "*"}</td><td>${cur}${o.ok ? " ✅" : ""}</td></tr>`;
+  }).join("");
+  const any = top.some(m => !drawOdds(m).sure);
+  return `<div class="day">🤝 Remisy dnia</div><div class="card"><table>
+    <tr><th class="l">Mecz</th><th>Remis</th><th>X opłaca się od</th><th>Kurs X teraz</th></tr>${rows}</table>
+    <p style="color:var(--muted);font-size:12px;margin:8px 0 0">Mecze dnia z najwyższą szansą remisu. Na 80 tys. meczów z lat 2012–26 takie mecze kończyły się remisem w ok. 3 na 10 (średnio 1 na 4) – remis jest częstszy, ale nadal mniej prawdopodobny niż „nie remis”.
+    „X opłaca się od” = kurs, przy którym remis daje po podatku 12% co najmniej ${Math.round((D.model.value_edge ?? 0.02) * 100)}% przewagi. Bukmacherzy zwykle płacą mniej, dlatego ✅ pojawi się rzadko; bez ✅ remis grany po kursie z tabeli historycznie tracił 12–20% stawki.${any ? " * szansa bez świeżego Pinnacle – próg tylko orientacyjny." : ""}</p></div>`;
+}
 
 function byDay(list, render) {
   let out = "", last = "";
@@ -380,7 +408,7 @@ function upCard(m) {
         <span>xG <b>${p.exp_home.toFixed(2)} – ${p.exp_away.toFixed(2)}</b></span>
         <span>Wynik <b>${esc(p.top_score)}</b></span>
         <span>Over 2.5 <b>${pct(p.p_over25)}</b></span>
-        <span>BTTS <b>${pct(p.p_btts)}</b></span>${ouNote(m)}${modelNote(p)}</div>` : ""}
+        <span>BTTS <b>${pct(p.p_btts)}</b></span>${ouNote(m)}${modelNote(p)}${isDrawy(p) && !live && !L ? drawOddsNote(m) : ""}</div>` : ""}
       ${oddsRow(m)}${betRow(m)}${warnRow(m)}${moreRow(m)}${smRow(m)}
       ${w ? `<div class="stats"><span>${WX(w.weather_code)} <b>${Math.round(w.temp_c)}°C</b></span>
         <span>💧 <b>${w.precip_mm.toFixed(1)} mm</b></span><span>💨 <b>${Math.round(w.wind_kmh)} km/h</b></span></div>` : ""}
@@ -437,6 +465,7 @@ function today() {
   h += liveNote();
   const other = liveOther();
   if (nowLive.length || other.length) h += `<div class="day">🔴 Na żywo</div><div class="grid">${nowLive.map(upCard).join("")}${other.map(liveCard).join("")}</div>`;
+  h += drawsToday(pre.filter(m => m.status === "SCHEDULED" || m.status === "TIMED"));
   if (pre.length) h += `<div class="day">Przed nami</div><div class="grid">${pre.map(upCard).join("")}</div>`;
   if (done.length || ended.length) h += `<div class="day">Zakończone</div><div class="grid">${ended.map(upCard).join("")}${done.map(resCard).join("")}</div>`;
   return h;
@@ -805,7 +834,8 @@ function drawsSection() {
     <p class="note">Remis prawie nigdy nie ma najwyższej szansy (zwykle 22–33%), więc typ „najbardziej prawdopodobny wynik” nigdy nie dawał X.
     Teraz typ to <b>X</b>, gdy remis traci do faworyta najwyżej ${Math.round(M.draw_gap * 100)} pp: na 21,7 tys. meczów z lat 2019–26 to ok. 3 mecze na 100, X wchodził w 32% (średnio remis 25%), a trafność wszystkich typów zmieniła się o −0,1 pp, czyli w granicach przypadku.
     Szersza reguła (X przy każdym p(X) ≥ ${Math.round(M.draw_flag * 100)}%) obniżała trafność o 0,7 pp, dlatego takie mecze dostają tylko znacznik
-    <b>🤝 mecz remisowy</b>: kończą się remisem w ok. 31% przypadków, przy średniej 25%. To nie jest sygnał do zakładu: remis grany po średnim kursie w tych meczach dawał w backteście ok. −15% po podatku.</p></div>`;
+    <b>🤝 mecz remisowy</b>: kończą się remisem w ok. 31% przypadków, przy średniej 25%. To nie jest sygnał do zakładu: remis grany po średnim kursie w tych meczach dawał w backteście ok. −15% po podatku.
+    Test z 6.12.2026 (80 tys. meczów, 17 lig, 2012–26): żadna dodatkowa cecha (Under, wyrównanie sił, liga, „remisowe” drużyny, końcówka sezonu) nie poprawia szansy remisu ponad kurs Pinnacle, a remis, podwójna szansa i Under w meczach z wysokim p(X) tracą po podatku 12–20%. Dlatego w zakładce Dziś jest „🤝 Remisy dnia” z progiem opłacalnego kursu X zamiast dodatkowych typów.</p></div>`;
   return h;
 }
 
