@@ -12,13 +12,14 @@ import math
 from datetime import datetime, timedelta
 from pathlib import Path
 from . import stats as stats_mod
-from .config import MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, MODEL_LEAGUE_PRIOR
+from .config import (MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, MODEL_LEAGUE_PRIOR,
+                     MODEL_GOALS_SHRINK)
 
 # Wersja modelu zapisywana przy każdej prognozie (predictions.model_version, prediction_log).
 # Podbij MODEL_VERSION przy świadomej zmianie modelu i dopisz opis w MODEL_NOTES. Dodatkowo do wersji
 # doklejany jest skrót kodu modelu i jego parametrów – zmiana bez podbicia też da nową wersję, więc
 # prognozy z różnych wersji nigdy się nie pomieszają.
-MODEL_VERSION = "2026.12.7"
+MODEL_VERSION = "2026.12.8"
 MODEL_NOTES = {
     "2026.12.1": "Poisson atak/obrona, μ i H osobno dla lig, prognoza łączona z kursami (waga z backtestu)",
     "2026.12.2": "Marża zdejmowana z kursów metodą potęgową zamiast proporcjonalnej (mniej zawyżeni outsiderzy)",
@@ -26,7 +27,8 @@ MODEL_NOTES = {
     "2026.12.4": "Prognoza łączona z najświeższym kursem Pinnacle bez marży (PropLine, odczyt ≤ 36 h), gdy jest; inaczej średnia rynku „pre”",
     "2026.12.5": "Value i kupon liczone od najlepszego świeżego (≤ 36 h) kursu polskiego bukmachera z PropLine zamiast starej średniej „pre”; kupon tylko 1X2",
     "2026.12.6": "Typ X, gdy remis jest najwyżej 6 pp za faworytem (DRAW_GAP), i znacznik 🤝 „mecz remisowy” przy p(X) ≥ 30% (DRAW_FLAG); prawdopodobieństwa bez zmian",
-    "2026.12.7": "Rynek w prognozie łączonej: świeży Pinnacle, a gdy go brak – świeże kursy polskich bukmacherów bez marży (przed starą średnią „pre”); Championship w PropLine; częstsze odczyty kursów przed meczami",
+    "2026.12.7": "Suma oczekiwanych goli ściągana do średniej rozgrywek (T → s·T^0,8, MODEL_GOALS_SHRINK): mniej zawyżonych goli w meczach z mocnym atakiem i słabą obroną; podział goli między drużyny bez zmian",
+    "2026.12.8": "Rynek w prognozie łączonej: świeży Pinnacle, a gdy go brak – świeże kursy polskich bukmacherów bez marży (przed starą średnią „pre”); Championship w PropLine; częstsze odczyty kursów przed meczami",
 }
 
 
@@ -36,7 +38,8 @@ def version():
     here = Path(__file__).resolve().parent
     for name in ("model.py", "value.py"):
         h.update((here / name).read_bytes())
-    h.update(repr((MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, MODEL_LEAGUE_PRIOR)).encode())
+    h.update(repr((MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, MODEL_LEAGUE_PRIOR,
+                   MODEL_GOALS_SHRINK)).encode())
     return f"{MODEL_VERSION}+{h.hexdigest()[:7]}"
 
 
@@ -45,10 +48,14 @@ def _dt(s):
 
 
 class PoissonModel:
-    def __init__(self, half_life=MODEL_HALF_LIFE_DAYS, prior=MODEL_PRIOR_MATCHES, league_prior=MODEL_LEAGUE_PRIOR):
+    def __init__(self, half_life=MODEL_HALF_LIFE_DAYS, prior=MODEL_PRIOR_MATCHES, league_prior=MODEL_LEAGUE_PRIOR,
+                 goals_shrink=MODEL_GOALS_SHRINK):
         """league_prior: siła ściągania μ_L i H_L do wartości wspólnej (w oczekiwanych golach);
-        None = jedna wspólna μ i H dla wszystkich rozgrywek (stary model)."""
+        None = jedna wspólna μ i H dla wszystkich rozgrywek (stary model).
+        goals_shrink: wykładnik γ dla sumy oczekiwanych goli (T → s_L·T^γ, s_L dobrane tak, by średnio zgadzało się
+        z golami rozgrywek); 1 = bez zmian. Zob. _fit_shrink."""
         self.half_life, self.prior, self.league_prior = half_life, prior, league_prior
+        self.goals_shrink, self.shrink_scale = goals_shrink, {}
         self.att, self.dfn, self.mu, self.home_adv, self.n_matches = {}, {}, 1.3, 1.25, {}
         self.league = {}   # kod rozgrywek -> {"mu", "home_adv", "n"}
 
@@ -116,18 +123,49 @@ class PoissonModel:
         self.att, self.dfn, self.mu, self.home_adv = att, dfn, mu, H
         self.league = {c: {"mu": mu_c[c], "home_adv": H_c[c], "n": n_comp[c]}
                        for c in comps if c is not None}
+        self._fit_shrink(data)
         return self
+
+    def _fit_shrink(self, data):
+        """Skala s_L dla ściągania sumy goli: ważone gole rozgrywek / ważona suma T^γ (ściągnięte do wspólnej skali
+        z siłą MODEL_LEAGUE_PRIOR). Powód (backtest 9.12.2026, 5468 meczów, walk-forward): model z samym Poissonem
+        atak × obrona zawyża gole w meczach z najwyższą sumą (≥ 3,5: xG 3,89 vs 3,38 w ligach, 4,06 vs 3,61 w pucharach)
+        i zaniża w najniższych (2,22 vs 2,57)."""
+        self.shrink_scale = {}
+        g = self.goals_shrink
+        if g is None or g == 1.0:
+            return
+        num, den = {}, {}
+        for h, a, hg, ag, w, c in data:
+            t = sum(self._raw_goals(h, a, c))
+            num[c] = num.get(c, 0.0) + w * (hg + ag)
+            den[c] = den.get(c, 0.0) + w * t ** g
+        s_all = sum(num.values()) / sum(den.values())
+        kl = self.league_prior or 0.0
+        self.shrink_scale = {c: (num[c] + kl * s_all) / (den[c] + kl) for c in num}
+        self.shrink_scale["*"] = s_all
 
     def params(self, comp=None):
         """(μ, H) dla rozgrywek; nieznane rozgrywki → wartości wspólne."""
         lg = self.league.get(comp)
         return (lg["mu"], lg["home_adv"]) if lg else (self.mu, self.home_adv)
 
-    def expected_goals(self, home, away, comp=None):
+    def _raw_goals(self, home, away, comp=None):
         a = lambda t: self.att.get(t, 1.0)
         d = lambda t: self.dfn.get(t, 1.0)
         mu, H = self.params(comp)
         return mu * H * a(home) * d(away), mu * a(away) * d(home)
+
+    def expected_goals(self, home, away, comp=None):
+        lh, la = self._raw_goals(home, away, comp)
+        g = self.goals_shrink
+        if not self.shrink_scale or g is None or g == 1.0:
+            return lh, la
+        key = comp if self.league_prior is not None else None
+        s = self.shrink_scale.get(key, self.shrink_scale["*"])
+        t = lh + la
+        k = s * t ** g / t   # ta sama proporcja goli gospodarzy i gości – zmienia się tylko suma
+        return lh * k, la * k
 
     def predict(self, home, away, comp=None):
         lh, la = self.expected_goals(home, away, comp)
@@ -278,7 +316,7 @@ def _devig(odds):
 # i piątek). Powód (backtest 3.12.2026, 1288 meczów): kursy bliżej meczu są wyraźnie lepsze – zamknięcie 0,9728 vs
 # „pre” 0,9770 log-loss (różnica −0,0042, 95%: −0,0082…−0,0003); Pinnacle to najostrzejszy bukmacher. Historii odczytów
 # PropLine nie ma (trzymamy tylko ostatni), więc efekt sprawdzamy na żywo (predictions.mkt_src).
-# Od 2026.12.7 (9.12.2026): gdy Pinnacle meczu nie wystawił, rynek = świeże (≤ 36 h) kursy polskich bukmacherów bez
+# Od 2026.12.8 (9.12.2026): gdy Pinnacle meczu nie wystawił, rynek = świeże (≤ 36 h) kursy polskich bukmacherów bez
 # marży (pl_odds.plf_*, mkt_src „pl”), dopiero potem średnia „pre”. Archiwum 20 114 meczów (10 lig, 2019–26):
 # liczy się świeżość, nie bukmacher – Bet365 na zamknięciu 0,9799 vs średnia „pre” 0,9821 (−0,0022, 95% −0,0033…−0,0010),
 # Pinnacle „pre” vs średnia „pre” −0,0001 (szum), Pinnacle na zamknięciu vs Bet365 na zamknięciu −0,0011.

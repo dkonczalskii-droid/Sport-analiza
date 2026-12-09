@@ -58,6 +58,7 @@ MODEL_HALF_LIFE_DAYS = 240      # waga meczu spada o połowę co tyle dni
 MODEL_PRIOR_MATCHES = 4         # "wirtualne" mecze ściągające nowe drużyny do średniej
 MODEL_MAX_GOALS = 10
 MODEL_LEAGUE_PRIOR = 20.0      # μ i H każdej ligi ściągane do wspólnych (siła w oczekiwanych golach)
+MODEL_GOALS_SHRINK = 0.8       # suma oczekiwanych goli T → s·T^0,8: ściąga skrajne mecze do średniej (1 = bez zmian)
 UPCOMING_DAYS = 10              # ile dni naprzód pokazywać prognozy
 
 

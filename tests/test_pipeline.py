@@ -325,7 +325,7 @@ def test_odds():
     old_pl = {"fair": fair, "updated_at": (now - td(hours=40)).isoformat()}
     mk, src = m_.market_for([2.2, 3.4, 3.1], old_pl, now)
     assert src == "avg" and mk == m_.market_probs([2.2, 3.4, 3.1]) and m_.market_for(None, None, now) == (None, None)
-    # od 2026.12.7: bez świeżego Pinnacle → świeże kursy polskich bukmacherów bez marży (przed średnią „pre”);
+    # od 2026.12.8: bez świeżego Pinnacle → świeże kursy polskich bukmacherów bez marży (przed średnią „pre”);
     # wiek Pinnacle liczony od fair_at (odczyt Pinnacle), nie od ostatniego odczytu kursów PL
     plf = [0.25, 0.3, 0.45]
     assert m_.market_for([2.2, 3.4, 3.1], {"plfair": plf, "updated_at": now.isoformat()}, now) == (plf, "pl")
