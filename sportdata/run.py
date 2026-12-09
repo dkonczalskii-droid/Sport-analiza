@@ -7,7 +7,7 @@ import argparse
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
-from . import db, korekty, model as mdl, dashboard, odds, health, coupon, value, clv, journal, kalendarz, notify, markets
+from . import db, korekty, model as mdl, dashboard, odds, health, coupon, value, clv, journal, kalendarz, notify, markets, kalibracja
 from .config import LEAGUES, UPCOMING_DAYS, iso
 from .sources import football_data, football_data_csv, schedules, cups, weather, injuries, propline, propline_rynki
 
@@ -176,6 +176,12 @@ def stat_markets(con, now):
     return _Summary({"pred": pred, "backtest": bt}, summary)
 
 
+def calibration_check(con, now):
+    """Codzienna kontrola kalibracji (kalibracja.py): nowa wersja modelu kontra poprzednia na rozegranych meczach."""
+    k = kalibracja.check(con, now)
+    return _Summary(k or {}, kalibracja.summary(k))
+
+
 class _Summary(dict):
     """Wynik kroku z krótkim opisem do logu (step drukuje wynik, a słownik prognoz jest długi)."""
     def __init__(self, data, text):
@@ -221,6 +227,7 @@ def main():
     step("kupon dnia", coupon.make_today, con, model, now, odds.by_match(con), ((bt or {}).get("ou") or {}).get("w", 0.0))
     coupon_bt = step("backtest kuponu", coupon.backtest, played, now, 52)
     step("kalendarze meczów (.ics)", kalendarz.build, con, now)
+    kal = step("kontrola kalibracji (nowa wersja modelu vs poprzednia)", calibration_check, con, now)
     problems = warnings = None
     if args.kursy:
         # tylko do pokazania w aplikacji: bez problems.txt (czerwony przebieg i mail są dla pełnych przebiegów)
@@ -230,9 +237,9 @@ def main():
         problems, warnings = health.check(con, FAILED, now, current_season(now))
         step("kontrola lig", health.report, problems, warnings)
         # po kontroli lig, bo alarm o problemach z danymi też idzie na telefon
-        if step("powiadomienia (ntfy)", notify.send, con, now, problems) is None:
+        if step("powiadomienia (ntfy)", notify.send, con, now, problems, None, notify.post, kal) is None:
             warnings.append("Nie udało się wysłać powiadomienia na telefon (spróbuję w następnej aktualizacji)")
-    step("dashboard", dashboard.build, con, model, bt, now, problems, coupon_bt, warnings, stat)
+    step("dashboard", dashboard.build, con, model, bt, now, problems, coupon_bt, warnings, stat, kal)
     if fetched == 0:
         sys.exit("Nie udało się pobrać żadnej ligi – sprawdź FOOTBALL_DATA_TOKEN i log powyżej.")
 

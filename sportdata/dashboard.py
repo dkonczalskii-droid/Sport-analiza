@@ -4,7 +4,7 @@ import re
 import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
-from . import markets as markets_mod, season as season_mod, odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats
+from . import markets as markets_mod, season as season_mod, odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats, kalibracja as kal_mod
 from .sources import propline, propline_rynki
 from .model import (outcome, score_probs, pick, draw_flag, DRAW_GAP, DRAW_FLAG, market_probs, market_probs2, version, VALUE_EDGE, VALUE_EDGE_GROSS, TAX, VALUE_ODDS,
                     TRUST_GAP, FEW_MATCHES, MODEL_NOTES)
@@ -68,7 +68,7 @@ def drift_warnings(d):
     return out
 
 
-def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=None, stat=None):
+def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=None, stat=None, kal=None):
     teams = {r["id"]: dict(r) for r in con.execute("SELECT * FROM teams")}
     wx = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM weather")}
     preds = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM predictions")}
@@ -249,10 +249,17 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
         }
 
     # alarm „model się psuje” (model.drift): żółty pasek w aplikacji obok innych ostrzeżeń
-    warnings = list(warnings or []) + drift_warnings((backtest or {}).get("drift"))
+    # i alarm z codziennej kontroli kalibracji (kalibracja.py): nowa wersja modelu gorsza od poprzedniej
+    if kal is None:
+        try:
+            kal = kal_mod.check(con, now)
+        except Exception as e:   # kontrola nie może zablokować strony
+            print(f"  ✗ kontrola kalibracji: {e}")
+    kal = dict(kal) if kal else None
+    warnings = list(warnings or []) + drift_warnings((backtest or {}).get("drift")) + kal_mod.warnings(kal)
     payload = {"generated": now.isoformat(timespec="minutes"), "teams": team_out, "leagues": leagues,
                "problems": problems or [], "warnings": warnings or [],
-               "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "scores": scores, "stats": stats_done, "hist": hist, "backtest": backtest, "live": live,
+               "value": value_mod.summary(con), "journal": {**journal_mod.summary(con), "backtest": journal_mod.backtest(con)}, "clv": clv_mod.live(con), "versions": model_versions, "kalibracja": kal, "coupon": {**coupon_mod.summary(con), "backtest": coupon_bt}, "upcoming": upcoming, "results": results, "scores": scores, "stats": stats_done, "hist": hist, "backtest": backtest, "live": live,
                "markets": {"meta": {k: {"name": v["name"], "icon": v["icon"], "r": v["r"]} for k, v in markets_mod.MARKETS.items()},
                            "backtest": stat.get("backtest")},
                "model": {"version": version(), "mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_edge_gross": VALUE_EDGE_GROSS, "tax": TAX, "value_odds": VALUE_ODDS,

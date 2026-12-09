@@ -237,6 +237,15 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   model.py/value.py i parametrów (`model.version()`). Zapisywana w `predictions.model_version`, `value_bets`,
   `coupon_legs`. Każda nowa prognoza (inna wersja/liczby/kurs) dopisywana do `prediction_log` (nic nie jest
   nadpisywane); tabela `model_versions` = od kiedy do kiedy dana wersja liczyła prognozy.
+- Codzienna kontrola kalibracji (`sportdata/kalibracja.py`, od 9.12.2026): w każdym przebiegu nowa wersja modelu kontra
+  poprzednia na tych samych rozegranych meczach z `prediction_log` – ostatnia prognoza starej wersji przed meczem vs
+  PIERWSZA prognoza nowej (obie z chwili wdrożenia, na tych samych danych i kursach; ostatnia prognoza nowej, tuż przed
+  meczem, faworyzowałaby ją świeższymi kursami). Miary: log-loss/Brier 1X2 łączonej, sam model (m_*), O/U 2,5 (sam model).
+  Alarm „gorsza” przy ≥ `MIN_N` = 30 wspólnych meczach, gdy przedział Δ log-loss 1X2 albo O/U (Bonferroni na 2, z ≈ 2,24)
+  jest cały > 0 → żółty pasek (`warnings`), karta w „Wersje modelu i kontrola kalibracji” (zakładka Model), ntfy raz
+  dziennie (`notify.send(kal=…)`, klucz `kalibracja-<wersja>`). Każda wersja też vs kurs zamknięcia bez marży. Sekcję
+  dokłada też raport trafności (project files). Uzupełnia `model.drift` (backtest: ostatnie tygodnie vs wcześniejsze).
+  Na bazie 9.12.2026: 12.3→12.4 −0,005 (±0,018), 12.5→12.6 +0,0006 (±0,0015) – bez alarmu; 12.8 zbiera mecze.
 - Przedziały ufności 95% i maks. drawdown (`sportdata/stats.py`): trafność (Wilson), różnica log-loss model − rynek,
   ROI value i kuponów (przybliżenie normalne), drawdown = największy spadek bilansu od szczytu.
 - Symulacja sezonu (`sportdata/season.py`, od 2.12.2026): reszta sezonu każdej ligi (bez pucharów) losowana `SIMS` = 5000

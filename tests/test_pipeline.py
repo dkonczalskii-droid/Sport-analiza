@@ -911,6 +911,65 @@ def test_typ_remisu():
     print("✓ typ X przy wyrównanym meczu, znacznik 🤝")
 
 
+
+def test_kalibracja():
+    """Codzienna kontrola kalibracji: nowa wersja kontra poprzednia na tych samych meczach, alarm i powiadomienie."""
+    import random
+    from datetime import timedelta
+    from sportdata import kalibracja, dashboard, notify
+    con = db.connect(Path(tempfile.mkdtemp()) / "kal.db")
+    rnd = random.Random(7)
+    t0 = datetime(2026, 12, 1, 8, tzinfo=timezone.utc)
+    deploy = t0 + timedelta(days=1)
+    stamp = lambda t: t.isoformat(timespec="seconds")
+
+    def fill_(n, worse):
+        con.execute("DELETE FROM matches"); con.execute("DELETE FROM prediction_log"); con.execute("DELETE FROM model_versions")
+        for i in range(n):
+            start = deploy + timedelta(days=1, hours=i)
+            hg, ag = rnd.choice([(2, 0), (1, 1), (0, 1), (3, 1), (1, 0)])
+            con.execute("INSERT INTO matches (id, competition, utc_date, status, home_id, away_id, home_goals, away_goals) "
+                        "VALUES (?,?,?,?,?,?,?,?)", (i + 1, "PL", start.strftime("%Y-%m-%dT%H:%M:%SZ"), "FINISHED", 1, 2, hg, ag))
+            r = 0 if hg > ag else 1 if hg == ag else 2
+            good = [0.2, 0.2, 0.2]; good[r] = 0.6
+            bad = [0.4, 0.4, 0.4]; bad[r] = 0.2
+            new = bad if worse else good
+            log = lambda t, v, p, ou: con.execute("INSERT INTO prediction_log (match_id, created_at, model_version, p_home, p_draw, p_away, "
+                                                  "m_home, m_draw, m_away, p_over25) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                                  (i + 1, stamp(t), v, *p, *p, ou))
+            log(t0, "A+1", good, 0.5)                                  # stara wersja: wcześniejsza prognoza
+            log(deploy - timedelta(hours=1), "A+1", good, 0.5)         # … i ostatnia przed wdrożeniem
+            log(deploy + timedelta(hours=1), "B+2", new, 0.5)          # nowa: pierwsza po wdrożeniu (ta się liczy)
+            log(start - timedelta(hours=1), "B+2", good, 0.5)          # tuż przed meczem (do porównania nie wchodzi)
+            log(start + timedelta(hours=1), "B+2", bad, 0.5)           # po starcie – pomijana
+        con.commit()
+
+    fill_(10, True)
+    k = kalibracja.check(con)
+    assert k["status"] == "zbiera" and k["current"]["n"] == 10 and not kalibracja.warnings(k)
+    fill_(40, False)
+    k = kalibracja.check(con)
+    assert k["status"] == "lepsza" or k["current"]["ll"]["diff"] == 0, k["current"]
+    fill_(40, True)
+    k = kalibracja.check(con)
+    assert k["status"] == "gorsza" and k["alerts"] == ["1x2"] and k["current"]["ll"]["lo"] > 0, k["current"]
+    assert k["current"]["ll_ou"]["diff"] == 0                          # O/U bez zmian → bez alarmu
+    w = kalibracja.warnings(k)
+    assert len(w) == 1 and "B" in w[0] and "gorzej" in w[0], w
+    assert "gorsza" in kalibracja.summary(k)
+    v = {x["version"]: x for x in k["versions"]}
+    assert v["A+1"]["n"] == 40 and v["B+2"]["n"] == 40
+    sent = []
+    fake = lambda topic, title, body, prio, tags: sent.append((title, body, prio))
+    noon = datetime(2026, 12, 9, 12, tzinfo=timezone.utc)
+    notify.send(con, noon, [], topic="t", sender=fake, kal=k)
+    assert any("gorsza" in t and p == 4 for t, _, p in sent), sent
+    n = len(sent)
+    notify.send(con, noon + timedelta(hours=2), [], topic="t", sender=fake, kal=k)   # raz dziennie
+    assert len(sent) == n
+    assert not dashboard.drift_warnings(None)
+    print("✓ kontrola kalibracji wersji modelu")
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
@@ -928,4 +987,5 @@ if __name__ == "__main__":
     test_markets()
     test_finished_not_reverted()
     test_typ_remisu()
+    test_kalibracja()
     print("OK")
