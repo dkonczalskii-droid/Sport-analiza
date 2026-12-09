@@ -632,6 +632,13 @@ def test_propline():
     assert pr._same("NEC Nijmegen", ("NEC", "NEC")) and pr._same("Rennes", ("Stade Rennais FC 1901", "Stade Rennais"))
     assert pr._same("Pafos", ("Paphos FC", "Paphos FC")) and not pr._same("Arsenal", ("AZ", "AZ"))
     assert not pr._same("Lazio", ("AS Roma", "Roma"))
+    # wyjątki z logu przebiegu 9.12.2026 (puchary, Hiszpania, Holandia, Championship, Süper Lig)
+    for ext, ours in (("Bilbao", ("Athletic Club", "Athletic")), ("Nijmegen", ("NEC", "NEC")),
+                      ("Wolves", ("Wolverhampton Wanderers FC", "Wolverhampton")), ("OFI Crete", ("OFI Kreta", "OFI Kreta")),
+                      ("Amed Sportif Faaliyetler", ("Amedspor", "Amedspor")), ("Erzurum BB", ("Erzurumspor", "Erzurumspor")),
+                      ("Istanbul Basaksehir", ("Buyuksehyr", "Buyuksehyr"))):
+        assert pr._same(ext, ours), ext
+    assert not pr._same("Wolves", ("Millwall FC", "Millwall")) and not pr._same("Bilbao", ("Rayo Vallecano de Madrid", "Rayo"))
     # brak klucza i brak podmiany = krok pomijany; wszystkie ligi z błędem = wyjątek (żółte ostrzeżenie)
     assert "pomijam" in pr.fetch(con, now) if not config.PROPLINE_API_KEY else True
     try:
