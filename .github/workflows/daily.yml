@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "17 5 * * *"    # ok. 6:17 czasu polskiego – wyniki z nocy + prognozy
     - cron: "43 22 * * *"   # ok. 23:43 – wyniki wieczornych meczów
+    # szybkie przebiegi „tylko kursy” przed meczami (świeży Pinnacle i kursy PL do prognozy łączonej);
+    # GitHub zwykle startuje harmonogram 30–90 min później, stąd zapas przed typowymi godzinami meczów
+    - cron: "5 10 * * *"    # ok. 11:05 PL – przed meczami od 12:30
+    - cron: "35 12 * * *"   # ok. 13:35 PL – przed meczami od 15:00
+    - cron: "5 15 * * *"    # ok. 16:05 PL – przed meczami od 17:30
+    - cron: "5 17 * * *"    # ok. 18:05 PL – przed meczami od 19:45
   workflow_dispatch:          # przycisk "Run workflow" (też z iPada)
 
 permissions:
@@ -51,7 +57,12 @@ jobs:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
           PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: python -m sportdata.run
+          HARMONOGRAM: ${{ github.event.schedule }}
+        run: |
+          case "$HARMONOGRAM" in
+            "17 5 * * *"|"43 22 * * *"|"") python -m sportdata.run ;;          # pełny przebieg (i Run workflow)
+            *) python -m sportdata.run --kursy ;;                              # szybki: tylko świeże kursy
+          esac
 
       - name: Zapisz bazę na gałęzi "data" (bez historii – repo nie puchnie)
         env:

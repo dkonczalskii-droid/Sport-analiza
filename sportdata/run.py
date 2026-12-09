@@ -1,6 +1,8 @@
 """Codzienny przebieg: pobierz → przelicz model → zapisz prognozy → wygeneruj dashboard.
 Uruchomienie:  python -m sportdata.run            (pełny przebieg)
-               python -m sportdata.run --offline  (bez pobierania, tylko model + dashboard)"""
+               python -m sportdata.run --offline  (bez pobierania, tylko model + dashboard)
+               python -m sportdata.run --kursy    (szybki przebieg przed meczami: świeże kursy PropLine 1X2,
+                                                   prognozy, value, strona – bez wyników, rynków dodatkowych i powiadomień)"""
 import argparse
 import sys
 import traceback
@@ -187,11 +189,19 @@ class _Summary(dict):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--offline", action="store_true", help="bez pobierania danych")
+    # Kursy bliżej meczu są lepsze (archiwum 20 tys. meczów: zamknięcie vs „pre” −0,003 log-loss), a dwa pełne
+    # przebiegi dziennie czytają Pinnacle zwykle 8–15 h przed wieczornymi meczami. Dodatkowe szybkie przebiegi
+    # (workflow, 4× dziennie) odświeżają tylko 1X2 z PropLine: ok. 15 zapytań na przebieg z 1000 dziennie.
+    ap.add_argument("--kursy", action="store_true", help="tylko świeże kursy PropLine (1X2) + prognozy i strona")
     ap.add_argument("--backtest-weeks", type=int, default=12)
     args = ap.parse_args()
     now = datetime.now(timezone.utc)
     con = db.connect()
-    fetched = None if args.offline else fetch_all(con, now)
+    if args.kursy:
+        step("kursy polskich bukmacherów i Pinnacle (PropLine, szybki przebieg)", propline.fetch, con, now)
+        fetched = None
+    else:
+        fetched = None if args.offline else fetch_all(con, now)
     played = finished_matches(con)
     print(f"▶ model: {len(played)} rozegranych meczów")
     model = mdl.PoissonModel().fit(played, now)
@@ -212,7 +222,11 @@ def main():
     coupon_bt = step("backtest kuponu", coupon.backtest, played, now, 52)
     step("kalendarze meczów (.ics)", kalendarz.build, con, now)
     problems = warnings = None
-    if not args.offline:
+    if args.kursy:
+        # tylko do pokazania w aplikacji: bez problems.txt (czerwony przebieg i mail są dla pełnych przebiegów)
+        # i bez powiadomień (rano i wieczorem robi to pełny przebieg)
+        problems, warnings = health.check(con, FAILED, now, current_season(now))
+    elif not args.offline:
         problems, warnings = health.check(con, FAILED, now, current_season(now))
         step("kontrola lig", health.report, problems, warnings)
         # po kontroli lig, bo alarm o problemach z danymi też idzie na telefon

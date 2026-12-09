@@ -6,6 +6,9 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
 
 ## Jak to działa
 - `.github/workflows/daily.yml` uruchamia się 2× dziennie (5:17 i 22:43 UTC) oraz ręcznie (Run workflow).
+  Od 9.12.2026 dodatkowo 4 szybkie przebiegi `--kursy` (10:05, 12:35, 15:05, 17:05 UTC; rozpoznawane po
+  `github.event.schedule`): tylko kursy 1X2 z PropLine (ok. 15 zapytań) → prognozy, value, kupon, strona; bez wyników,
+  rynków dodatkowych, powiadomień i `problems.txt`. Cel: Pinnacle odczytany bliżej meczu (wcześniej 8–15 h przed).
 - `python -m sportdata.run`: pobranie danych → model → prognozy → `docs/index.html` → GitHub Pages
   (https://dkonczalskii-droid.github.io/Sport-analiza/).
 - Baza SQLite **nie jest w gałęzi main**. Leży na gałęzi `data` (plik `sport.db`, force-push bez historii).
@@ -85,6 +88,12 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   (backtest 3.12.2026, 1288 meczów: zamknięcie 0,9728 vs „pre” 0,9770, 95% −0,0082…−0,0003), a „pre” bywa sprzed kilku
   dni lub go nie ma (na 3.12.2026: rynek miał 1 z 217 nadchodzących meczów, z Pinnacle 67). Kurs do CLV (`odds_*`)
   dalej ze średniej „pre”; value i kupon od 2026.12.5 – zob. niżej. Historii PropLine brak → efekt oceniany na żywo po `mkt_src`.
+  Od 2026.12.7 (9.12.2026): bez świeżego Pinnacle rynek = świeże (≤ 36 h) kursy polskich bukmacherów bez marży
+  (`propline.consensus` → `pl_odds.plf_*`, `mkt_src = 'pl'`), dopiero potem średnia „pre”. Wiek Pinnacle liczony od
+  `pl_odds.fair_at` (chwila odczytu Pinnacle; wcześniej od `updated_at`, które odświeżały same kursy PL). Powód: na żywo
+  3–8.12.2026 świeży Pinnacle miało tylko 40 ze 122 rozegranych meczów (23 bez żadnego rynku: log-loss 1,21); archiwum
+  20 114 meczów: liczy się świeżość, nie bukmacher (Bet365 na zamknięciu vs średnia „pre” −0,0022, 95% −0,0033…−0,0010;
+  Pinnacle „pre” vs średnia „pre” −0,0001). Value i kupon dalej tylko przy `mkt_src = 'pinnacle'`.
   Backtest na archiwum (3.12.2026, 10 lig bez Ekstraklasy, VIII 2020 – I 2026, 19 821 meczów, walk-forward, w jak w produkcji;
   archiwum z mirrora github.com/huhao930422-debug/football-odds-mirror, bo football-data.co.uk jest zablokowane w chmurze):
   stara łączona (średnia pre) 0,9781, z Pinnacle PSH 0,9780, z Pinnacle zamknięcia 0,9752 (−0,0030, 95% −0,0040…−0,0019);
@@ -185,7 +194,9 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   korekta 174 typy (CLV +0,5%) – przy tym tempie 500 typów to lata (shop) / ok. rok (korekta).
 - Kursy polskich bukmacherów (`sources/propline.py`, tabela `pl_odds`, od 1.12.2026): PropLine, darmowy plan 1000 zapytań/dzień,
   sekret `PROPLINE_API_KEY` (bez niego krok pomijany). STS, Fortuna PL, Superbet PL, LV BET, Totalbet + Pinnacle, 1X2,
-  ok. 14 zapytań na przebieg (`SPORTS`: nasze kody → klucze The Odds API). Bez Ekstraklasy i 2. Bundesligi (PropLine ich nie ma).
+  ok. 14 zapytań na przebieg (`SPORTS`: nasze kody → klucze The Odds API). Bez Ekstraklasy (PropLine jej nie ma). Championship: alias „soccer_efl_champ” zwraca błąd,
+  działa własny klucz PropLine „soccer_championship” (`ALT_SPORTS`, od 9.12.2026; wcześniej ELC bez kursów). Nazwy
+  niedopasowanych wydarzeń są w logu kroku (do `propline.ALIASES`); krótkie nazwy (PSV, AZ, NEC) pasują jako osobne słowo.
   Dopasowanie: ta sama liga, start ±3 h, obie nazwy pasują (`_same`). W bazie tylko OSTATNI odczyt przed meczem
   (nadpisywany; regulamin PropLine zabrania publikowania zbiorów, a gałąź `data` jest publiczna). Dziennik: sposób „pl” =
   najlepszy kurs PL × szansa Pinnacle bez marży − 1 ≥ `EDGE`; CLV wobec ostatniego odczytu Pinnacle (2 przebiegi
