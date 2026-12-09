@@ -62,6 +62,15 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   z siłą `MODEL_LEAGUE_PRIOR` = 20 oczekiwanych goli; `league_prior=None` = stary model ze wspólnymi μ i H.
   Na bazie z 1.12.2026 (backtest 1081 meczów): log-loss bez zmian (0,9761 → 0,9763, szum), trafność 54,4% → 55,2%.
   Duże różnice H między ligami (Eredivisie ×1,11, 2. Bundesliga ×1,37) – mają znaczenie dla xG i Over/Under.
+- Ściąganie sumy goli (od 9.12.2026, wersja 2026.12.7, `MODEL_GOALS_SHRINK` = 0,8, `PoissonModel._fit_shrink`): suma
+  oczekiwanych goli T = λ_dom + λ_gość → s_L·T^0,8 (s_L tak, by średnio zgadzało się z golami rozgrywek, ściągane do wspólnej
+  skali z siłą `MODEL_LEAGUE_PRIOR`), proporcja goli gospodarzy/gości bez zmian. Powód: zgłoszenie „LM zawyża gole faworytów”
+  (Man United – Leipzig 4,3 xG, 1:1). Walk-forward na bazie 9.12.2026 (5468 meczów): w pucharach model NIE zawyża goli ogólnie
+  (LM xG 3,51 vs 3,59), ale w meczach z najwyższą sumą tak (≥ 3,5: 4,06 vs 3,61 w pucharach, 3,89 vs 3,38 w ligach), a w najniższych
+  zaniża – to zjawisko ogólne, nie pucharowe. Efekt γ = 0,8 (wszystko, 95%): O/U 2,5 −0,0046 ± 0,0014, gole −0,0079 ± 0,0018,
+  1X2 −0,0003 ± 0,0004; tylko 26/27: O/U −0,0016 ± 0,0026 (szum). Backtest 26 tyg. (1806 meczów): 1X2 1,0007 → 1,0004,
+  O/U model 0,6806 → 0,6771 (rynek 0,6620). Puchary osobno (450): bez istotnej różnicy. Odrzucone: tłumienie różnicy sił
+  w pucharach ((atak·obrona)^β) – 1X2 w 26/27 gorszy o +0,0018 ± 0,0016; mniejsze γ (0,4–0,6) lepsze w 25/26, gorsze w 26/27.
 - Kursy (`sportdata/odds.py`, tabela `odds`): z plików football-data.co.uk, także dla lig z football-data.org
   (`ODDS_DIV`: PL→E0 itd.). Drużyny z football-data.org dopasowane bez słownika nazw: „głosowanie” meczów o tym samym
   wyniku tego samego dnia ±1 (`odds.map_teams`, wynik w `team_alias`). Kurs do meczu po (liga, gospodarz, gość, dzień ±2).
