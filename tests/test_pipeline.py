@@ -476,6 +476,10 @@ def test_coupon():
     book = odds.by_match(con)
     assert coupon.best_pick([0.7, 0.2, 0.1], [1.15, 5, 9]) is None            # kurs za niski
     assert coupon.best_pick([0.5, 0.3, 0.2], [1.9, 3, 4], [0.6, 0.4], [1.6, 2.3]) == ("OU", 0, 0.6, 1.6)
+    # kupon z jednego typu: tylko od SINGLE_FROM_HOUR (rano czekamy, czy dojdą kolejne mecze), 0 typów = brak
+    one = [(1, ("1X2", 0, 0.6, 1.6))]
+    assert coupon.choose(one) == one and coupon.choose(one, single=False) == [] and coupon.choose([]) == []
+    assert len(coupon.choose(one + [(2, ("1X2", 2, 0.7, 1.4))], single=False)) == 2
     out = coupon.make_today(con, mod, when, book, 0.1)
     legs = con.execute("SELECT * FROM coupon_legs").fetchall()
     c = con.execute("SELECT * FROM coupons").fetchone()
@@ -483,7 +487,7 @@ def test_coupon():
     if c["status"] == "none":   # dane syntetyczne bez wyraźnych faworytów – zasady wyboru sprawdzone wyżej
         assert not legs
     else:
-        assert c["status"] == "pending" and 2 <= len(legs) <= coupon.LEGS
+        assert c["status"] == "pending" and 1 <= len(legs) <= coupon.LEGS
         assert ups[5]["id"] not in {l["match_id"] for l in legs}
         assert {l["match_id"] for l in legs} <= day_ids                      # tylko mecze dnia kuponu
         assert all(l["market"] == "1X2" and l["book"] in ("STS", "Fortuna") for l in legs)
@@ -632,6 +636,13 @@ def test_propline():
     assert pr._same("NEC Nijmegen", ("NEC", "NEC")) and pr._same("Rennes", ("Stade Rennais FC 1901", "Stade Rennais"))
     assert pr._same("Pafos", ("Paphos FC", "Paphos FC")) and not pr._same("Arsenal", ("AZ", "AZ"))
     assert not pr._same("Lazio", ("AS Roma", "Roma"))
+    # wyjątki z logu przebiegu 9.12.2026 (puchary, Hiszpania, Holandia, Championship, Süper Lig)
+    for ext, ours in (("Bilbao", ("Athletic Club", "Athletic")), ("Nijmegen", ("NEC", "NEC")),
+                      ("Wolves", ("Wolverhampton Wanderers FC", "Wolverhampton")), ("OFI Crete", ("OFI Kreta", "OFI Kreta")),
+                      ("Amed Sportif Faaliyetler", ("Amedspor", "Amedspor")), ("Erzurum BB", ("Erzurumspor", "Erzurumspor")),
+                      ("Istanbul Basaksehir", ("Buyuksehyr", "Buyuksehyr"))):
+        assert pr._same(ext, ours), ext
+    assert not pr._same("Wolves", ("Millwall FC", "Millwall")) and not pr._same("Bilbao", ("Rayo Vallecano de Madrid", "Rayo"))
     # brak klucza i brak podmiany = krok pomijany; wszystkie ligi z błędem = wyjątek (żółte ostrzeżenie)
     assert "pomijam" in pr.fetch(con, now) if not config.PROPLINE_API_KEY else True
     try:

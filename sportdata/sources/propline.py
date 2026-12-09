@@ -35,8 +35,15 @@ SPORTS = {
 # Zapasowe klucze, gdy pierwszy zwróci błąd HTTP. Alias The Odds API „soccer_efl_champ” w PropLine nie działa
 # (od 2.12.2026 HTTPError, Championship bez kursów), własny klucz PropLine to „soccer_championship” (docs, 9.12.2026).
 ALT_SPORTS = {"ELC": ("soccer_championship",), "POL": ("soccer_ekstraklasa",)}
-# Nazwy, których reguły w _same nie złapią (znormalizowane: małe litery, bez polskich znaków i „FC”)
-ALIASES = {"rennes": "stade rennais", "pafos": "paphos"}
+# Nazwy z PropLine, których reguły w _same nie złapią -> nazwa jak w naszej bazie. Nowe kandydatki widać w logu kroku
+# („niedopasowanych (np. …)”). Lista z przebiegów 9.12.2026; klucze i wartości są normalizowane jak nazwy (_norm).
+_ALIASES = {
+    "Rennes": "Stade Rennais", "Pafos": "Paphos",
+    "Bilbao": "Athletic Club", "Nijmegen": "NEC", "Wolves": "Wolverhampton", "OFI Crete": "OFI Kreta",
+    "Amed Sportif Faaliyetler": "Amedspor", "Erzurum BB": "Erzurumspor",
+    "Istanbul Basaksehir": "Buyuksehyr", "Basaksehir": "Buyuksehyr",
+}
+ALIASES = {_norm(k): _norm(v) for k, v in _ALIASES.items()}
 KICKOFF_TOLERANCE = timedelta(hours=3)   # godzina meczu w PropLine vs w naszej bazie
 MIN_INTERVAL = 0.3                       # darmowy plan: 5 zapytań/s
 

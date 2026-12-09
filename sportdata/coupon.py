@@ -7,7 +7,9 @@ Zasady (stałe niżej, sprawdzone w backteście `backtest` na kursach sprzed mec
   dla 1X2, a stary średni kurs O/U z football-data.co.uk bywa sprzed kilku dni (rynek już się przesunął),
 - z każdego meczu jeden typ: najbardziej prawdopodobny, z kursem co najmniej MIN_ODDS
   (kurs 1,10 nic nie wnosi, a zwiększa liczbę meczów, które muszą wejść),
-- na kupon trafia LEGS typów o najwyższym prawdopodobieństwie, każdy z p ≥ MIN_PROB; mniej niż 2 → brak kuponu,
+- na kupon trafia LEGS typów o najwyższym prawdopodobieństwie, każdy z p ≥ MIN_PROB; gdy przechodzi tylko jeden mecz,
+  kupon ma jeden typ (od 9.12.2026, wcześniej brak kuponu), ale dopiero od SINGLE_FROM_HOUR czasu polskiego – rano
+  czekamy, czy świeże kursy nie dołożą kolejnych meczów (kupon raz zapisany się nie zmienia); 0 typów → brak kuponu,
 - kurs = najlepszy ŚWIEŻY kurs polskiego bukmachera z PropLine (≤ value.FRESH_MAX_AGE_H godzin, z nazwą bukmachera),
   czyli taki, jaki naprawdę da się zagrać; mecz bez świeżego kursu PL (np. Ekstraklasa) nie trafia na kupon.
   Typy mogą pochodzić od różnych bukmacherów – przy każdym typie widać, u którego.
@@ -31,6 +33,8 @@ except Exception:   # brak bazy stref czasowych – zimowy czas polski
 LEGS = 3            # ile typów na kuponie
 MIN_PROB = 0.55     # minimalne prawdopodobieństwo jednego typu
 MIN_ODDS = 1.25     # minimalny kurs jednego typu
+MIN_LEGS = 1        # od 9.12.2026 kupon może mieć jeden typ (backtest 2019–26: wynik na kupon bez zmian, kupon w 85% dni zamiast 68%)
+SINGLE_FROM_HOUR = 15   # kupon z jednego typu dopiero od 15:00 czasu polskiego (przebiegi 16:05 i 18:05)
 LEAD_MIN = 15       # mecz musi zaczynać się co najmniej 15 min po utworzeniu kuponu
 VOID_DAYS = 3       # mecz bez wyniku 3 dni po terminie (przełożony, odwołany) → typ zwrócony (kurs 1)
 
@@ -84,10 +88,11 @@ def best_pick(p1x2, odds1x2, p_ou=None, odds_ou=None):
     return max(cands, key=lambda c: c[2]) if cands else None
 
 
-def choose(picks):
-    """picks: [(match_id, (rynek, typ, p, kurs), …)] -> LEGS typów o najwyższym p (co najmniej 2) albo []."""
+def choose(picks, single=True):
+    """picks: [(match_id, (rynek, typ, p, kurs), …)] -> LEGS typów o najwyższym p (co najmniej MIN_LEGS) albo [].
+    single=False: jeden typ to jeszcze za mało (rano – później mogą dojść mecze ze świeżymi kursami)."""
     picks = sorted(picks, key=lambda x: -x[1][2])[:LEGS]
-    return picks if len(picks) >= 2 else []
+    return picks if len(picks) >= (MIN_LEGS if single else max(MIN_LEGS, 2)) else []
 
 
 def candidates(con, model, now, book, ou_w=None):
@@ -124,11 +129,14 @@ def make_today(con, model, now, book, ou_w=0.0):
     row = con.execute("SELECT status FROM coupons WHERE day=?", (day,)).fetchone()
     if row and row["status"] != "none":
         return f"kupon na {day} już jest ({row['status']})"
-    legs = choose(candidates(con, model, now, book, ou_w))
+    cands = candidates(con, model, now, book, ou_w)
+    legs = choose(cands, now.astimezone(PL_TZ).hour >= SINGLE_FROM_HOUR)
     stamp = now.isoformat(timespec="seconds")
     if not legs:
         con.execute("INSERT OR REPLACE INTO coupons (day, created_at, status) VALUES (?,?, 'none')", (day, stamp))
         con.commit()
+        if len(cands) == 1:
+            return f"{day}: na razie 1 pewny typ – kupon z jednego typu dopiero od {SINGLE_FROM_HOUR}:00"
         return f"{day}: brak kuponu (za mało pewnych typów ze świeżymi kursami PL)"
     odds = prob = 1.0
     for mid, (market, pick, p, o), *bk in legs:
@@ -140,7 +148,7 @@ def make_today(con, model, now, book, ou_w=0.0):
     con.execute("INSERT OR REPLACE INTO coupons (day, created_at, status, odds, prob) VALUES (?,?, 'pending', ?, ?)",
                 (day, stamp, odds, prob))
     con.commit()
-    return f"{day}: {len(legs)} typy, kurs {odds:.2f}, szansa {prob:.0%}"
+    return f"{day}: {len(legs)} {'typ' if len(legs) == 1 else 'typy'}, kurs {odds:.2f}, szansa {prob:.0%}"
 
 
 def settle(con, now):
@@ -218,7 +226,7 @@ def summary(con):
     b = stats_mod.bets(profits)
     st.update(roi_lo=b["roi_lo"], roi_hi=b["roi_hi"], max_dd=b["max_dd"])
     return {"coupons": coupons, "stats": st,
-            "rules": {"legs": LEGS, "min_prob": MIN_PROB, "min_odds": MIN_ODDS}}
+            "rules": {"legs": LEGS, "min_legs": MIN_LEGS, "single_from": SINGLE_FROM_HOUR, "min_prob": MIN_PROB, "min_odds": MIN_ODDS}}
 
 
 def backtest(matches, end_date, weeks=26):
@@ -240,7 +248,7 @@ def backtest(matches, end_date, weeks=26):
     for day, picks in sorted(by_day.items()):
         st["days"] += 1
         legs = sorted(picks, key=lambda x: -x[1][2])[:LEGS]
-        if len(legs) < 2:
+        if len(legs) < MIN_LEGS:
             continue
         odds = prob = 1.0
         ok = True

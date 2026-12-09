@@ -769,7 +769,8 @@ function legStatus(l) {
 }
 function couponCard(c, big) {
   if (c.status === "none") return `<div class="card"><div class="cp-head"><h2>${esc(plDay(c.day))}</h2><span class="badge">brak kuponu</span></div>
-    <p class="note">Za mało meczów ze świeżymi kursami polskich bukmacherów, w których jeden typ ma co najmniej ${pct(D.coupon.rules.min_prob)} szans przy kursie ≥ ${D.coupon.rules.min_odds.toFixed(2)}.
+    <p class="note">Żaden mecz dnia ze świeżymi kursami polskich bukmacherów nie ma typu z co najmniej ${pct(D.coupon.rules.min_prob)} szans przy kursie ≥ ${D.coupon.rules.min_odds.toFixed(2)} (bez ⚠️).
+    Gdy taki mecz jest tylko jeden, kupon z jednego typu powstaje od ${D.coupon.rules.single_from ?? 15}:00 – wcześniej aplikacja czeka, czy dojdą kolejne.
     Ekstraklasa i 2. Bundesliga nie mają kursów PL w naszym źródle, więc nie trafiają na kupon.</p></div>`;
   const ev = c.prob * c.odds - 1, oneIn = Math.max(1, Math.round(1 / c.prob));
   const legs = c.legs.map(l => `<div class="leg"><div class="teams">${tm(l.home)}${tm(l.away)}
@@ -800,7 +801,7 @@ function dayCoupon() {
   let h = couponCard(last, true);
   const copy = last.status === "pending" && (last.legs || []).some(l => l.date && new Date(l.date) > new Date());
   if (copy) h += `<div class="btns" style="margin:-2px 0 8px"><button class="btn" data-copyday="1">✍️ Przenieś do mojego kuponu</button></div>`;
-  h += `<p class="note">Zasady: z meczów dnia kuponu (czas polski) wybieram ${C.rules.legs} typy 1X2 o najwyższym prawdopodobieństwie, każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
+  h += `<p class="note">Zasady: z meczów dnia kuponu (czas polski) wybieram do ${C.rules.legs} typów 1X2 o najwyższym prawdopodobieństwie (gdy pewny jest tylko jeden mecz – kupon z jednego typu, od ${C.rules.single_from ?? 15}:00), każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
     Kurs = najlepszy świeży (≤ 36 h) kurs polskiego bukmachera (STS, Fortuna, Superbet, LV BET, Totalbet); przy typie widać, u którego. Do 3.12.2026 kurs był średnią rynku, a kupon mógł mieć też Over/Under. Kupon zapisuję raz dziennie i potem go nie zmieniam. Wyniki odświeżają się przy każdej aktualizacji danych (rano i wieczorem), nie w czasie rzeczywistym.</p>`;
   if (open.length) h += `<div class="day">Jeszcze w grze</div><div class="grid">${open.map(c => couponCard(c, false)).join("")}</div>`;
   const s = C.stats, kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
