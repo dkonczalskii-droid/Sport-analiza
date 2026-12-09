@@ -76,6 +76,8 @@ def pick_pl(pl):
     """(wynik, uczciwa szansa, najlepszy kurs PL, przewaga brutto, bukmacher) albo None – kursy z propline.latest."""
     if not pl or not pl.get("best") or not pl.get("fair"):
         return None
+    if pl.get("fair_at") and pl["fair_at"] != pl.get("updated_at"):
+        return None   # Pinnacle z wcześniejszego odczytu niż kursy PL – porównanie nie byłoby uczciwe
     best, fair = pl["best"], pl["fair"]
     ev = [fair[k] * best[k] - 1 if best[k] < MAX_ODDS else -1 for k in range(3)]
     i = max(range(3), key=lambda k: ev[k])

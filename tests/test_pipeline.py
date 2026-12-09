@@ -325,6 +325,14 @@ def test_odds():
     old_pl = {"fair": fair, "updated_at": (now - td(hours=40)).isoformat()}
     mk, src = m_.market_for([2.2, 3.4, 3.1], old_pl, now)
     assert src == "avg" and mk == m_.market_probs([2.2, 3.4, 3.1]) and m_.market_for(None, None, now) == (None, None)
+    # od 2026.12.8: bez świeżego Pinnacle → świeże kursy polskich bukmacherów bez marży (przed średnią „pre”);
+    # wiek Pinnacle liczony od fair_at (odczyt Pinnacle), nie od ostatniego odczytu kursów PL
+    plf = [0.25, 0.3, 0.45]
+    assert m_.market_for([2.2, 3.4, 3.1], {"plfair": plf, "updated_at": now.isoformat()}, now) == (plf, "pl")
+    stale_pin = {"fair": fair, "fair_at": (now - td(hours=40)).isoformat(), "plfair": plf, "updated_at": now.isoformat()}
+    assert m_.market_for([2.2, 3.4, 3.1], stale_pin, now) == (plf, "pl")
+    assert m_.market_for([2.2, 3.4, 3.1], {**stale_pin, "fair_at": now.isoformat()}, now) == (fair, "pinnacle")
+    assert m_.market_for([2.2, 3.4, 3.1], {"plfair": plf, "updated_at": (now - td(hours=40)).isoformat()}, now)[1] == "avg"
     con.execute("""INSERT INTO pl_odds (match_id, first_seen, updated_at, kickoff, n_books, pl_h, pl_d, pl_a,
                        fair_h, fair_d, fair_a) VALUES (?,?,?,?,1,2,3,4,?,?,?)""",
                 (up["id"], now.isoformat(), (now - td(hours=2)).isoformat(), up["utc_date"], *fair))
@@ -601,15 +609,29 @@ def test_propline():
         calls.append(url)
         if url.endswith("/soccer_epl/odds"):
             return events
-        if url.endswith("/soccer_poland_ekstraklasa/odds"):
+        if url.endswith("/soccer_poland_ekstraklasa/odds") or url.endswith("/soccer_ekstraklasa/odds") \
+                or url.endswith("/soccer_efl_champ/odds"):
             raise RuntimeError("404")
         return []
     msg = pr.fetch(con, now, fake)
     assert "2 meczów" in msg and "1 niedopasowanych" in msg and "POL" in msg, msg
+    assert "Liverpool – Everton" in msg, msg   # nazwy niedopasowanych w logu (do ALIASES)
+    # Championship: alias The Odds API nie działa w PropLine → zapasowy klucz z ALT_SPORTS
+    assert any(u.endswith("/soccer_efl_champ/odds") for u in calls) and any(u.endswith("/soccer_championship/odds") for u in calls)
     lat = pr.latest(con)
     assert set(lat) == {10, 11} and lat[10]["best"] == [2.70, 3.30, 2.80] and lat[10]["book"] == ["sts", "fortuna_pl", "fortuna_pl"]
     assert abs(sum(lat[10]["fair"]) - 1) < 1e-9 and lat[10]["n_books"] == 2
     assert lat[10]["sts"] == [2.70, 3.20, 2.70] and lat[11]["sts"] == [1.85, 3.40, 4.00]   # kurs STS osobno (Mój kupon)
+    # uczciwe szanse z kursów PL (średnia szans bez marży STS i Fortuny) i chwila odczytu Pinnacle
+    exp = [sum(x) / 2 for x in zip(mdl.market_probs([2.70, 3.20, 2.70]), mdl.market_probs([2.55, 3.30, 2.80]))]
+    assert all(abs(a - b / sum(exp)) < 1e-9 for a, b in zip(lat[10]["plfair"], exp))
+    assert lat[10]["fair_at"] == lat[10]["updated_at"] == now.isoformat(timespec="seconds")
+    assert pr.consensus([]) is None and pr.consensus([[2, 3, 4]]) == mdl.market_probs([2, 3, 4])
+    # dopasowanie nazw: krótkie nazwy jako osobne słowo, wyjątki z ALIASES; bez fałszywych trafień
+    assert pr._same("PSV Eindhoven", ("PSV", "PSV")) and pr._same("AZ Alkmaar", ("AZ", "AZ"))
+    assert pr._same("NEC Nijmegen", ("NEC", "NEC")) and pr._same("Rennes", ("Stade Rennais FC 1901", "Stade Rennais"))
+    assert pr._same("Pafos", ("Paphos FC", "Paphos FC")) and not pr._same("Arsenal", ("AZ", "AZ"))
+    assert not pr._same("Lazio", ("AS Roma", "Roma"))
     # brak klucza i brak podmiany = krok pomijany; wszystkie ligi z błędem = wyjątek (żółte ostrzeżenie)
     assert "pomijam" in pr.fetch(con, now) if not config.PROPLINE_API_KEY else True
     try:
@@ -620,6 +642,7 @@ def test_propline():
     # typ „pl”: 1 u STS 2,70 vs uczciwe ~0,39 → przewaga ≥ 2%; mecz 11 bez przewagi
     pk = j.pick_pl(lat[10])
     assert pk and pk[0] == 0 and pk[2] == 2.70 and pk[4] == "sts" and j.pick_pl(lat[11]) is None
+    assert j.pick_pl({**lat[10], "fair_at": "2026-11-30T00:00:00+00:00"}) is None   # Pinnacle z innego odczytu
     assert "1 nowych" in j.track(con, now)
     row = con.execute("SELECT * FROM journal WHERE strategy='pl'").fetchone()
     assert row["match_id"] == 10 and row["src"] == "sts"

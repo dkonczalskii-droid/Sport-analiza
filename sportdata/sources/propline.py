@@ -23,7 +23,7 @@ OWN_BOOK = "sts"   # bukmacher właściciela: jego kurs pokazywany osobno w „M
 PL_BOOKS = {"sts": "STS", "fortuna_pl": "Fortuna", "superbet_pl": "Superbet", "lvbet": "LV BET", "totalbet": "Totalbet"}
 SHARP = "pinnacle"
 # nasze kody rozgrywek -> klucze sportów (nazwy z The Odds API; PropLine traktuje je jak aliasy).
-# Ekstraklasy i 2. Bundesligi PropLine na 1.12.2026 nie wymienia – zapytanie i tak idzie, a brak danych nie szkodzi.
+# Ekstraklasy PropLine na 9.12.2026 nie wymienia – zapytanie i tak idzie, a brak danych nie szkodzi.
 SPORTS = {
     "PL": "soccer_epl", "PD": "soccer_spain_la_liga", "SA": "soccer_italy_serie_a",
     "BL1": "soccer_germany_bundesliga", "FL1": "soccer_france_ligue_one", "DED": "soccer_netherlands_eredivisie",
@@ -32,6 +32,11 @@ SPORTS = {
     "ECL": "soccer_uefa_europa_conference_league",
     "POL": "soccer_poland_ekstraklasa", "D2": "soccer_germany_bundesliga2",
 }
+# Zapasowe klucze, gdy pierwszy zwróci błąd HTTP. Alias The Odds API „soccer_efl_champ” w PropLine nie działa
+# (od 2.12.2026 HTTPError, Championship bez kursów), własny klucz PropLine to „soccer_championship” (docs, 9.12.2026).
+ALT_SPORTS = {"ELC": ("soccer_championship",), "POL": ("soccer_ekstraklasa",)}
+# Nazwy, których reguły w _same nie złapią (znormalizowane: małe litery, bez polskich znaków i „FC”)
+ALIASES = {"rennes": "stade rennais", "pafos": "paphos"}
 KICKOFF_TOLERANCE = timedelta(hours=3)   # godzina meczu w PropLine vs w naszej bazie
 MIN_INTERVAL = 0.3                       # darmowy plan: 5 zapytań/s
 
@@ -79,7 +84,20 @@ def summarize(books):
     fair = market_probs(books.get(SHARP)) if books.get(SHARP) else None
     n = sum(1 for k in books if k in PL_BOOKS)
     return {"best": best if all(best) else None, "book": best_book, "fair": fair, "n_books": n,
-            "sts": books.get(OWN_BOOK)}
+            "sts": books.get(OWN_BOOK), "plfair": consensus([t for k, t in books.items() if k in PL_BOOKS])}
+
+
+def consensus(trios):
+    """Uczciwe szanse z kursów polskich bukmacherów: średnia szans bez marży (każdy bukmacher osobno), znormalizowana.
+    Zapas do prognozy łączonej, gdy Pinnacle nie wystawił meczu: świeży kurs nawet „miękkiego” bukmachera jest
+    lepszy niż średnia rynku sprzed kilku dni (archiwum 20 tys. meczów, 9.12.2026: Bet365 na zamknięciu vs średnia
+    „pre” −0,0022 log-loss, 95% −0,0033…−0,0010)."""
+    probs = [p for p in (market_probs(t) for t in trios) if p]
+    if not probs:
+        return None
+    avg = [sum(p[k] for p in probs) / len(probs) for k in range(3)]
+    s = sum(avg)
+    return [x / s for x in avg]
 
 
 def _same(ext, names):
@@ -87,11 +105,17 @@ def _same(ext, names):
     e = _norm(ext)
     if not e:
         return False
+    e = ALIASES.get(e, e)
     for n in names:
         k = _norm(n)
         if not k:
             continue
         if k == e or (len(k) >= 4 and (k in e or e in k)):
+            return True
+        # krótkie nazwy (PSV, AZ, NEC) jako osobne słowo: „PSV” ~ „PSV Eindhoven”; mecz i tak musi zgadzać się
+        # ligą, godziną (±3 h) i drugą drużyną
+        short, long_ = (k, e) if len(k) <= len(e) else (e, k)
+        if 2 <= len(short) <= 3 and " " not in short and short in long_.split():
             return True
         if difflib.SequenceMatcher(None, k, e).ratio() >= 0.8:
             return True
@@ -122,12 +146,17 @@ def fetch(con, now=None, get=None):
     stamp = now.isoformat(timespec="seconds")
     params = {"markets": "h2h", "oddsFormat": "decimal", "bookmakers": ",".join([*PL_BOOKS, SHARP])}
     saved = unmatched = calls = 0
-    empty = []
-    for code, sport in SPORTS.items():
-        try:
-            events = get(f"{API}/sports/{sport}/odds", params) or []
-        except Exception as e:   # nieznany klucz sportu albo chwilowy błąd jednej ligi nie psuje reszty
-            empty.append(f"{code} ({e.__class__.__name__})")
+    empty, missed = [], []
+    for code, first in SPORTS.items():
+        events = err = None
+        for sport in (first, *ALT_SPORTS.get(code, ())):
+            try:
+                events = get(f"{API}/sports/{sport}/odds", params) or []
+                break
+            except Exception as e:   # nieznany klucz sportu albo chwilowy błąd jednej ligi nie psuje reszty
+                err = e
+        if events is None:
+            empty.append(f"{code} ({err.__class__.__name__})")
             continue
         calls += 1
         n_here = 0
@@ -138,24 +167,30 @@ def fetch(con, now=None, get=None):
             mid = match_event(con, code, ev)
             if mid is None:
                 unmatched += 1
+                if len(missed) < 12:
+                    missed.append(f"{code} {ev['home']} – {ev['away']}")
                 continue
             s = summarize(ev["books"])
             if not s["best"] and not s["fair"]:
                 continue
             b, f, bk = s["best"] or [None] * 3, s["fair"] or [None] * 3, s["book"]
+            # fair_at = chwila odczytu Pinnacle; gdy w tym odczycie go nie ma, zostaje poprzedni (COALESCE) wraz
+            # ze swoją, starszą datą – wiek liczy się od fair_at, nie od updated_at
             con.execute("""INSERT INTO pl_odds (match_id, first_seen, updated_at, kickoff, n_books,
                                pl_h, pl_d, pl_a, book_h, book_d, book_a, fair_h, fair_d, fair_a, sts_h, sts_d, sts_a,
-                               sport, event_id)
-                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                               sport, event_id, fair_at, plf_h, plf_d, plf_a)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                            ON CONFLICT(match_id) DO UPDATE SET updated_at=excluded.updated_at, kickoff=excluded.kickoff,
                                n_books=excluded.n_books, pl_h=excluded.pl_h, pl_d=excluded.pl_d, pl_a=excluded.pl_a,
                                book_h=excluded.book_h, book_d=excluded.book_d, book_a=excluded.book_a,
                                sts_h=excluded.sts_h, sts_d=excluded.sts_d, sts_a=excluded.sts_a,
                                sport=excluded.sport, event_id=COALESCE(excluded.event_id, pl_odds.event_id),
                                fair_h=COALESCE(excluded.fair_h, pl_odds.fair_h), fair_d=COALESCE(excluded.fair_d, pl_odds.fair_d),
-                               fair_a=COALESCE(excluded.fair_a, pl_odds.fair_a)""",
+                               fair_a=COALESCE(excluded.fair_a, pl_odds.fair_a),
+                               fair_at=CASE WHEN excluded.fair_h IS NOT NULL THEN excluded.fair_at ELSE pl_odds.fair_at END,
+                               plf_h=excluded.plf_h, plf_d=excluded.plf_d, plf_a=excluded.plf_a""",
                         (mid, stamp, stamp, iso(ev["kickoff"]), s["n_books"], *b, *bk, *f, *(s["sts"] or [None] * 3),
-                         sport, ev["id"]))
+                         sport, ev["id"], stamp if s["fair"] else None, *(s["plfair"] or [None] * 3)))
             saved += 1
             n_here += 1
         if not n_here:
@@ -164,6 +199,8 @@ def fetch(con, now=None, get=None):
     if not calls:
         raise RuntimeError("PropLine nie odpowiedział dla żadnej ligi (zły klucz albo limit?): " + ", ".join(empty))
     msg = f"{saved} meczów z kursami PL/Pinnacle ({calls} zapytań), {unmatched} niedopasowanych"
+    if missed:   # nazwy do ewentualnych wyjątków w ALIASES (to nie kursy, więc można je pokazać w logu)
+        msg += " (np. " + "; ".join(missed) + ")"
     return msg + (f"; bez danych: {', '.join(empty)}" if empty else "")
 
 
@@ -187,8 +224,12 @@ def latest(con):
     for r in con.execute("SELECT * FROM pl_odds"):
         best = [r["pl_h"], r["pl_d"], r["pl_a"]]
         fair = [r["fair_h"], r["fair_d"], r["fair_a"]]
+        keys = r.keys()
+        plf = [r["plf_h"], r["plf_d"], r["plf_a"]] if "plf_h" in keys else [None] * 3
         out[r["match_id"]] = {"best": best if all(best) else None, "book": [r["book_h"], r["book_d"], r["book_a"]],
                               "fair": fair if all(fair) else None, "n_books": r["n_books"],
+                              "fair_at": r["fair_at"] if "fair_at" in keys else None,
+                              "plfair": plf if all(plf) else None,
                               "sts": [r["sts_h"], r["sts_d"], r["sts_a"]] if r["sts_h"] and r["sts_d"] and r["sts_a"] else None,
                               "updated_at": r["updated_at"], "kickoff": r["kickoff"]}
     return out
