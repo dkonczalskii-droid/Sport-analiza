@@ -4,7 +4,9 @@ a przebieg w GitHub Actions wysyła na niego wiadomości.
 - rano (pierwszy przebieg dnia przed 12:00 czasu polskiego): mecze ulubionych drużyn dziś z prognozą, kupon dnia,
   liczba dzisiejszych meczów i najpewniejsze typy,
 - wieczorem (przebieg po 18:00): wyniki dzisiejszych meczów ulubionych i rozliczenie kuponu – tylko gdy jest o czym pisać,
-- przy problemach z danymi (kontrola lig): alarm z wysokim priorytetem, ten sam zestaw problemów najwyżej raz dziennie.
+- przy problemach z danymi (kontrola lig): alarm z wysokim priorytetem, ten sam zestaw problemów najwyżej raz dziennie,
+- gdy nowa wersja modelu wypada gorzej od poprzedniej (kontrola kalibracji, kalibracja.py): alarm raz dziennie,
+  dopóki alarm trwa.
 
 Sekret NTFY_TOPIC = nazwa tematu (działa jak hasło: kto ją zna, czyta wiadomości), bez niego krok jest pomijany.
 Każde powiadomienie wysyłamy najwyżej raz (tabela `notifications`); gdy wysyłka się nie uda, następny przebieg
@@ -14,7 +16,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from .config import LEAGUES, iso
 from .coupon import PL_TZ, LABELS
-from . import ulubione
+from . import ulubione, kalibracja
 from .model import pick
 
 SERVER = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
@@ -146,7 +148,7 @@ def post(topic, title, body, priority=3, tags=("soccer",)):
     r.raise_for_status()
 
 
-def send(con, now, problems=None, topic=None, sender=post):
+def send(con, now, problems=None, topic=None, sender=post, kal=None):
     """Wysyła należne dziś powiadomienia (każde najwyżej raz). Zwraca opis do logu."""
     topic = topic if topic is not None else os.environ.get("NTFY_TOPIC", "").strip()
     if not topic:
@@ -161,6 +163,12 @@ def send(con, now, problems=None, topic=None, sender=post):
         if key not in sent:
             body = "\n".join(f"• {p}" for p in problems[:10]) + (f"\n… i {len(problems) - 10} więcej" if len(problems) > 10 else "")
             todo.append((key, "⚠️ Sport Analiza: problem z danymi", body, 4, ("warning",)))
+    kal_warn = kalibracja.warnings(kal)
+    if kal_warn:
+        key = "kalibracja-" + kal["current"]["new"].split("+")[0]
+        if key not in sent:
+            todo.append((key, "📉 Sport Analiza: nowa wersja modelu gorsza", "\n".join(f"• {w}" for w in kal_warn), 4,
+                         ("chart_with_downwards_trend",)))
     if hour < MORNING_BEFORE and "rano" not in sent:
         todo.append(("rano", *morning(con, now, fav), 3, ("soccer",)))
     if hour >= EVENING_FROM and "wieczor" not in sent:

@@ -934,14 +934,45 @@ function clvSection() {
 }
 const sign1 = x => x == null ? "–" : (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(1).replace(".", ",") + "%";
 
-// wersje modelu: każda prognoza ma zapisaną wersję, więc wyniki różnych wersji się nie mieszają
+// wersje modelu: każda prognoza ma zapisaną wersję, więc wyniki różnych wersji się nie mieszają.
+// Codzienna kontrola kalibracji (D.kalibracja, kalibracja.py): nowa wersja kontra poprzednia na tych samych meczach
+// (ostatnia prognoza starej vs pierwsza nowej – obie z chwili wdrożenia) i każda wersja kontra kurs zamknięcia.
 function versionsSection() {
-  const V = D.versions || [];
-  let h = `<div class="day">Wersje modelu</div><div class="card"><p class="note" style="margin-top:0">Obecna wersja: <b>${esc(D.model.version || "?")}</b>. Każda prognoza zapisuje wersję modelu, a każda zmiana prognozy trafia do historii (nic nie jest nadpisywane).</p>`;
-  if (V.length) h += `<table><tr><th class="l">Wersja</th><th>Od</th><th>Ocenione</th><th>Trafn.</th><th>Log-loss</th></tr>
-    ${V.map(v => `<tr><td class="l">${v.version ? esc(v.version) : '<span class="mut">sprzed wersjonowania</span>'}${v.notes ? `<br><span class="mut">${esc(v.notes)}</span>` : ""}</td>
+  const V = D.versions || [], K = D.kalibracja;
+  const sg = x => x == null ? "–" : Math.abs(x) < 5e-4 ? "0,000" : (x > 0 ? "+" : "−") + Math.abs(x).toFixed(3).replace(".", ",");
+  const short = v => esc((v || "").split("+")[0]), tiny = v => esc((v || "").split("+")[0].replace(/^20\d\d\./, ""));
+  const ci3 = d => d && d.lo != null ? `<br><span class="mut">±${((d.hi - d.lo) / 2).toFixed(3).replace(".", ",")}</span>` : "";
+  let h = `<div class="day">Wersje modelu i kontrola kalibracji</div>`;
+  if (K && K.current) {
+    const C = K.current, n = C.n;
+    const msg = {
+      gorsza: `⚠️ <b>Nowa wersja ${short(C.new)} wypada gorzej od ${short(C.old)}</b> – opis na żółtym pasku u góry. Rozważ powrót do poprzedniej wersji.`,
+      lepsza: `✓ Nowa wersja ${short(C.new)} jest pewnie <b>lepsza</b> od ${short(C.old)}.`,
+      ok: `✓ W normie: nowa wersja ${short(C.new)} nie jest gorsza od ${short(C.old)} (różnica mieści się w przypadku).`,
+      zbiera: `⏳ Nowa wersja ${short(C.new)}: ${n} z ${K.min_n} wspólnych rozegranych meczów z ${short(C.old)} – ocena, gdy będzie ich ${K.min_n}.`,
+    }[K.status] || "";
+    h += `<div class="card"><p class="note ${K.status === "gorsza" ? "miss" : K.status === "zbiera" ? "" : "hit"}" style="margin-top:0">${msg}</p>`;
+    const P = (K.pairs || []).filter(p => p.n && short(p.old) !== short(p.new)).slice(-4).reverse();
+    if (P.length) h += `<table><tr><th class="l">Zmiana</th><th>Mecze</th><th>1X2</th><th>Sam model</th><th>O/U 2,5</th></tr>
+      ${P.map(p => `<tr><td class="l">${tiny(p.old)} → <b>${tiny(p.new)}</b></td><td>${p.n}</td>
+        ${["ll", "ll_m", "ll_ou"].map(k => { const d = p[k]; if (!d) return "<td>–</td>";
+          const cls = d.lo != null && d.lo > 0 ? "miss" : d.hi != null && d.hi < 0 ? "hit" : "";
+          return `<td class="${cls}">${sg(d.diff)}${ci3(d)}</td>`; }).join("")}</tr>`).join("")}</table>`;
+    h += `<p class="note">Różnica log-loss <b>nowa − poprzednia</b> na tych samych rozegranych meczach (ujemna = nowa lepsza), pod spodem margines błędu (przedział ufności).
+      Porównujemy ostatnią prognozę starej wersji z pierwszą prognozą nowej – obie powstały w chwili wdrożenia, na tych samych danych i kursach, więc różni je tylko kod.
+      1X2 = prognoza łączona z kursami (to, co widać przy meczu), sam model = bez kursów. Alarm (także powiadomienie na telefon), gdy przy co najmniej ${K.min_n} meczach cały przedział 1X2 albo O/U leży powyżej zera.
+      Sprawdzane w każdej aktualizacji.</p></div>`;
+  }
+  const KV = {};
+  ((K && K.versions) || []).forEach(v => KV[v.version] = v);
+  h += `<div class="card"><p class="note" style="margin-top:0">Obecna wersja: <b>${esc(D.model.version || "?")}</b>. Każda prognoza zapisuje wersję modelu, a każda zmiana prognozy trafia do historii (nic nie jest nadpisywane).</p>`;
+  if (V.length) h += `<table><tr><th class="l">Wersja</th><th>Od</th><th>Ocenione</th><th>Trafn.</th><th>Log-loss</th><th>vs rynek</th></tr>
+    ${V.map(v => { const m = ((KV[v.version] || {}).market || {}).x12;
+      return `<tr><td class="l">${v.version ? esc(v.version) : '<span class="mut">sprzed wersjonowania</span>'}${v.notes ? `<br><span class="mut">${esc(v.notes)}</span>` : ""}</td>
       <td>${v.first ? new Date(v.first).toLocaleDateString("pl-PL", { day: "numeric", month: "numeric" }) : "–"}</td><td>${v.n}</td>
-      <td>${v.accuracy != null ? pct(v.accuracy) : "–"}</td><td>${v.log_loss != null ? v.log_loss.toFixed(3) : "–"}</td></tr>`).join("")}</table>`;
+      <td>${v.accuracy != null ? pct(v.accuracy) : "–"}</td><td>${v.log_loss != null ? v.log_loss.toFixed(3) : "–"}</td>
+      <td class="${m && m.lo > 0 ? "miss" : m && m.hi < 0 ? "hit" : ""}">${m ? sg(m.diff) + `<br><span class="mut">${m.n} m.</span>` : "–"}</td></tr>`; }).join("")}</table>
+    <p class="note">Ocenione = mecze, w których to była ostatnia prognoza przed startem. „vs rynek” = log-loss ostatniej prognozy tej wersji minus kurs zamknięcia bez marży (średnia rynku) na meczach, które ta wersja prognozowała i które mają kurs zamknięcia; plus = rynek lepszy (to normalne – zamknięcie zna już składy).</p>`;
   return h + `</div>`;
 }
 
