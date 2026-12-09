@@ -161,6 +161,12 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   terminie = zwrot (kurs 1). Backtest kuponu (`coupon.backtest`) zostaje na średniej „pre”
   z football-data.co.uk, tylko 1X2 (historii PropLine nie ma). Backtest 1.12.2026 (69 dni z kursami):
   26 trafionych przy 22,8 oczekiwanych, średni kurs 2,61, wynik −3,2 j. (−5% na kupon) – zgodnie z marżą, nie zysk.
+  Kupon z jednego typu (od 9.12.2026, `MIN_LEGS` = 1): gdy zasady przepuszczają tylko jeden mecz, kupon ma jeden typ
+  (wcześniej „brak kuponu”, np. 7–9.12), ale dopiero od `SINGLE_FROM_HOUR` = 15:00 czasu polskiego (przebiegi 16:05 i 18:05),
+  bo kupon raz zapisany się nie zmienia, a rano świeże kursy mogą jeszcze dołożyć mecze. Backtest 9.12.2026 na archiwum
+  (mirror, 10 lig, 2019–26, 1460 dni; p = Pinnacle bez marży), po podatku: obecny 2–3 typy −11,7% (kurs średni) / −4,1%
+  (najlepszy), 1–3 typy −12,3% / −5,4% (szum), kupon w 85% dni zamiast 68%. Odrzucone: próg 53% (−12,5%) i 52% (−13,1%),
+  gorsze przy każdym kursie; same pojedyncze typy −14,7%.
 - Mój kupon (od 5.12.2026, tylko w przeglądarce, `MY`/`myCoupon` w `dashboard_template.html`): przy nadchodzącym meczu
   przyciski 1 / X / 2 / O 2,5 / U 2,5 (zastępują wiersz kursów) dodają typ do własnego kuponu (jeden typ z meczu), pasek
   „🎟️ Mój kupon” nad menu, zakładka Kupon → „✍️ Mój kupon”. Kurs podpowiadany: najlepszy świeży kurs PL (`upcoming[].pl`
