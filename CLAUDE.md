@@ -205,7 +205,8 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   sekret `PROPLINE_API_KEY` (bez niego krok pomijany). STS, Fortuna PL, Superbet PL, LV BET, Totalbet + Pinnacle, 1X2,
   ok. 14 zapytań na przebieg (`SPORTS`: nasze kody → klucze The Odds API). Bez Ekstraklasy (PropLine jej nie ma). Championship: alias „soccer_efl_champ” zwraca błąd,
   działa własny klucz PropLine „soccer_championship” (`ALT_SPORTS`, od 9.12.2026; wcześniej ELC bez kursów). Nazwy
-  niedopasowanych wydarzeń są w logu kroku (do `propline.ALIASES`); krótkie nazwy (PSV, AZ, NEC) pasują jako osobne słowo.
+  niedopasowanych wydarzeń są w logu kroku (wyjątki dopisuje się do `propline._ALIASES`: nazwa PropLine → nazwa z bazy, np.
+  „Bilbao” → „Athletic Club”, „Istanbul Basaksehir” → „Buyuksehyr”); krótkie nazwy (PSV, AZ, NEC) pasują jako osobne słowo.
   Dopasowanie: ta sama liga, start ±3 h, obie nazwy pasują (`_same`). W bazie tylko OSTATNI odczyt przed meczem
   (nadpisywany; regulamin PropLine zabrania publikowania zbiorów, a gałąź `data` jest publiczna). Dziennik: sposób „pl” =
   najlepszy kurs PL × szansa Pinnacle bez marży − 1 ≥ `EDGE`; CLV wobec ostatniego odczytu Pinnacle (2 przebiegi
