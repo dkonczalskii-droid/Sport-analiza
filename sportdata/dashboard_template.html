@@ -101,6 +101,13 @@ header, .chips, .offline { max-width: 1280px; margin-left: auto; margin-right: a
 .odds { display: flex; gap: 6px; margin-top: 8px; }
 .odds span { flex: 1; text-align: center; font-size: 12px; padding: 4px 0; border-radius: 8px; background: var(--chip); color: var(--muted); }
 .odds b { color: var(--text); }
+.odds.bb { flex-wrap: wrap; }
+.bbl { border-top: 1px solid var(--line); padding: 8px 0; }
+.bbl-m { font-size: 13px; }
+.bbl-r { display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 14px; }
+.bbl-r > div { flex: 1; }
+.bbl-r .pk { flex: none; min-width: 44px; }
+.odds.bb .pk { flex: 1 1 30%; min-width: 30%; }
 .odds span.val { background: var(--good); color: #fff; }
 .odds span.val b { color: #fff; }
 .hit { color: var(--good); } .miss { color: var(--bad); }
@@ -327,6 +334,118 @@ function moreRow(m) {   // „🎯 Więcej rynków”: gole O/U 0,5–4,5, obie 
       Zielony = kurs polskiego bukmachera po podatku 12% bije uczciwą cenę Pinnacle o ≥ ${Math.round(D.model.value_edge * 100)}% (zdarza się rzadko).</p></details>`;
 }
 
+// ===== 🧩 Zakład kreowany (bet builder): wygrana drużyny + drugie zdarzenie z tego samego meczu =====
+// Szansa łączna z rozkładu wyników Poissona dopasowanego do RYNKU: λ tak, by p(1) − p(2) zgadzało się z prognozą łączoną
+// (≈ kursy), a suma goli z uczciwą szansą Over Pinnacle na głównej linii (bez niej: xG modelu). Zdarzenia z jednego
+// meczu są zależne (gdy faworyt wygrywa, zwykle pada więcej goli), więc kursów nie wolno mnożyć – stąd macierz wyników.
+// Kurs uczciwy = 1 / szansa (bez marży). STS liczy zakład kreowany sam i dokłada marżę (zwykle 10–20%), kurs wpisuje się ręcznie.
+const BB = [   // [etykieta, warunek(gole drużyny, gole rywala)] – zawsze razem z wygraną drużyny
+  ["+ powyżej 1,5 gola", (s, o) => s + o >= 2], ["+ powyżej 2,5 gola", (s, o) => s + o >= 3],
+  ["+ powyżej 3,5 gola", (s, o) => s + o >= 4], ["+ poniżej 3,5 gola", (s, o) => s + o <= 3],
+  ["+ nie straci gola", (s, o) => o === 0], ["+ obie strzelą", (s, o) => o > 0],
+  ["+ strzeli 2+ gole", s => s >= 2], ["+ strzeli 3+ gole", s => s >= 3], ["różnicą 2+ goli", (s, o) => s - o >= 2],
+  ["różnicą 3+ goli", (s, o) => s - o >= 3]];
+const bbSide = pick => pick >= 20 ? 2 : 0, bbIdx = pick => pick % 20;
+function bbMatrix(lh, la) { const a = pois(lh), b = pois(la); return a.map(x => b.map(y => x * y)); }
+const bbWin = (M, side) => { let s = 0; M.forEach((r, h) => r.forEach((v, a) => { if (side === 0 ? h > a : a > h) s += v; })); return s; };
+const bbOver = (M, line) => { let s = 0; M.forEach((r, h) => r.forEach((v, a) => { if (h + a > line) s += v; })); return s; };
+function bbFit(m) {   // → {lh, la, src} albo null
+  const p = m.pred;
+  if (!p) return null;
+  // główna linia goli: Pinnacle bez marży (linia x,5 z szansą 30–70%), inaczej para Over/Under 2,5 polskich bukmacherów bez marży
+  const rows = (m.px?.gole || []).filter(q => q[1] === 0 && q[6] != null && Math.abs(q[0] % 1 - 0.5) < 1e-6 && q[6] >= 0.3 && q[6] <= 0.7);
+  let main = rows.length ? rows.reduce((a, b) => Math.abs(b[6] - 0.5) < Math.abs(a[6] - 0.5) ? b : a) : null, mainSrc = "Pinnacle";
+  if (!main) {
+    const o = pxGet(m, "gole", 2.5, 0)?.[2], u = pxGet(m, "gole", 2.5, 1)?.[2];
+    if (o && u) { main = [2.5, 0, null, null, null, null, (1 / o) / (1 / o + 1 / u)]; mainSrc = "kursy PL"; }
+  }
+  const diff = p.p_home - p.p_away;
+  const share = T => {   // udział gospodarzy w sumie goli T, przy którym p(1) − p(2) = diff
+    let lo = 0.02, hi = 0.98;
+    for (let i = 0; i < 40; i++) { const s = (lo + hi) / 2, M = bbMatrix(T * s, T * (1 - s)); (bbWin(M, 0) - bbWin(M, 2) < diff) ? lo = s : hi = s; }
+    return (lo + hi) / 2;
+  };
+  let T = p.exp_home + p.exp_away;
+  if (main) {   // suma goli z uczciwej szansy Over Pinnacle
+    let lo = 0.5, hi = 7;
+    for (let i = 0; i < 30; i++) { const t = (lo + hi) / 2, s = share(t); (bbOver(bbMatrix(t * s, t * (1 - s)), main[0]) < main[6]) ? lo = t : hi = t; }
+    T = (lo + hi) / 2;
+  }
+  const s = share(T);
+  return { lh: T * s, la: T * (1 - s), src: main ? `gole: ${mainSrc} Over ${n1(main[0])} ${pct(main[6])}` : "gole: xG modelu" };
+}
+function bbProb(lh, la, pick) {
+  const side = bbSide(pick), f = BB[bbIdx(pick)]?.[1];
+  if (!f || lh == null) return null;
+  let s = 0;
+  bbMatrix(lh, la).forEach((r, h) => r.forEach((v, a) => { const [g, o] = side === 0 ? [h, a] : [a, h]; if (g > o && f(g, o)) s += v; }));
+  return s;
+}
+const bbWon = (pick, hg, ag) => { const [g, o] = bbSide(pick) === 0 ? [hg, ag] : [ag, hg]; return g > o && BB[bbIdx(pick)][1](g, o); };
+const bbBreak = p => 1 / (p * TAXR());   // kurs, od którego zakład ma dodatni wynik po podatku 12%
+const bbLabel = (pick, home, away) => `${T(bbSide(pick) === 0 ? home : away).name} wygrywa ${BB[bbIdx(pick)][0]}`;
+const BB_OPEN = new Set();   // otwarte karty „🧩 Zakład kreowany”
+function bbRow(m) {
+  const p = m.pred;
+  if (!p || !myOpen(m)) return "";
+  const f = bbFit(m);
+  if (!f) return "";
+  const sides = [0, 2].filter(sd => (sd === 0 ? p.p_home : p.p_away) >= 0.35);
+  if (!sides.length) return "";
+  const btn = (sd, i) => {
+    const pick = (sd === 0 ? 0 : 20) + i, pr = bbProb(f.lh, f.la, pick);
+    if (pr == null || pr < 0.05) return "";
+    return `<button class="pk ${inSlip(m.id, "BB", pick) ? "on" : ""}" data-add="${m.id}|BB|${pick}" title="kurs uczciwy ${(1 / pr).toFixed(2)} · po podatku opłaca się od ${bbBreak(pr).toFixed(2)}">${BB[i][0]} · ${pct(pr)}<b>${(1 / pr).toFixed(2)}</b></button>`;
+  };
+  const block = sd => `<div class="stats" style="margin-top:8px"><span>🏆 <b>${esc(T(sd === 0 ? m.home : m.away).name)} wygrywa</b> (${pct(sd === 0 ? p.p_home : p.p_away)}) i…</span></div>
+    <div class="odds bb" style="margin-top:4px">${BB.map((_, i) => btn(sd, i)).join("")}</div>`;
+  return `<details class="inj" data-bb="${m.id}" ${BB_OPEN.has(m.id) ? "open" : ""}><summary>🧩 Zakład kreowany: wygrana + gole, czyste konto…</summary>
+    ${sides.map(block).join("")}
+    <p class="note">Procent = szansa, że wejdą OBA zdarzenia (wynik meczu z rozkładu Poissona dopasowanego do kursów: 1X2 z prognozy, ${esc(f.src)}).
+      Pogrubiony = <b>kurs uczciwy</b> (bez marży). W STS to „zakład kreowany” – bukmacher sam liczy zależność zdarzeń i dolicza marżę,
+      więc kurs będzie zwykle o 10–20% niższy. Po podatku 12% zakład wychodzi na plus dopiero przy kursie ≥ kurs uczciwy ÷ 0,88 (dotknij typu i wpisz kurs ze STS).
+      Wyższy kurs = większe ryzyko, nie przewaga.</p></details>`;
+}
+// propozycje na dziś: najpewniejsze zakłady kreowane z dzisiejszych meczów w dwóch progach kursu uczciwego
+const BB_TIERS = [{ min: 1.5, p: 0.45, lab: "kurs uczciwy ≥ 1,50" }, { min: 2.0, p: 0.33, lab: "kurs uczciwy ≥ 2,00 (większe ryzyko)" }];
+function bbToday() {
+  const today = new Date().toDateString(), all = [];
+  for (const m of D.upcoming || []) {
+    const p = m.pred;
+    // ⚠️ dotyczy samego modelu; tu szanse są z kursów, więc liczy się tylko świeży rynek w prognozie
+    if (!p || !myOpen(m) || new Date(m.date).toDateString() !== today || !["pinnacle", "pl"].includes(p.src)) continue;
+    const f = bbFit(m);
+    if (!f) continue;
+    for (const sd of [0, 2]) for (let i = 0; i < BB.length; i++) {
+      const pick = (sd === 0 ? 0 : 20) + i, pr = bbProb(f.lh, f.la, pick);
+      if (pr != null) all.push({ m, pick, pr });
+    }
+  }
+  const tier = t => {   // z każdego meczu najpewniejsza kombinacja w progu
+    const best = new Map();
+    for (const x of all.filter(x => 1 / x.pr >= t.min && x.pr >= t.p).sort((a, b) => b.pr - a.pr)) if (!best.has(x.m.id)) best.set(x.m.id, x);
+    return [...best.values()].slice(0, 5);
+  };
+  const lists = BB_TIERS.map(tier);
+  if (!lists.some(l => l.length)) return "";
+  const row = ({ m, pick, pr }) => `<div class="bbl"><div class="bbl-m">${esc(T(m.home).name)} – ${esc(T(m.away).name)} <span class="mut">${time(m.date)} · ${esc(leagueName(m.comp))}</span></div>
+      <div class="bbl-r"><div><b>${esc(bbLabel(pick, m.home, m.away))}</b><br><span class="mut">szansa <b>${pct(pr)}</b> · kurs uczciwy <b>${(1 / pr).toFixed(2)}</b> · opłaca się od ${bbBreak(pr).toFixed(2)}</span></div>
+      <button class="pk ${inSlip(m.id, "BB", pick) ? "on" : ""}" data-add="${m.id}|BB|${pick}">${inSlip(m.id, "BB", pick) ? "✓" : "➕"}</button></div></div>`;
+  // „kupon ryzykowny”: 3 najpewniejsze typy z pierwszego progu, każdy z innego meczu (mecze traktowane jako niezależne)
+  const risky = lists[0].slice(0, 3), rOdds = risky.reduce((a, x) => a / x.pr, 1), rProb = risky.reduce((a, x) => a * x.pr, 1);
+  const riskyCard = risky.length >= 2 ? `<div class="card"><div class="cp-head"><h2>🎲 Kupon ryzykowny</h2><span class="badge">${risky.length} typy</span></div>
+    <div class="cp-sum"><div><b>${rOdds.toFixed(2)}</b><span>kurs uczciwy łączny</span></div><div><b>${pctS(rProb)}</b><span>szansa, że wejdzie</span></div>
+      <div><b>${bbBreak(rProb).toFixed(2)}</b><span>opłaca się od (po podatku)</span></div></div>
+    ${risky.map(row).join("")}
+    <p class="note">Każdy typ z innego meczu. Mniej więcej 1 taki kupon na ${Math.max(1, Math.round(1 / rProb))} wchodzi w całości.
+      W STS łączny kurs będzie niższy (marża każdego zakładu kreowanego się mnoży).</p>
+    <div class="btns"><button class="btn" data-bbrisky="${risky.map(x => x.m.id + ":" + x.pick).join(",")}">✍️ Przenieś do mojego kuponu</button></div></div>` : "";
+  return `<div class="day">🧩 Zakłady kreowane na dziś (wyższy kurs, większe ryzyko)</div>${riskyCard}` +
+    BB_TIERS.map((t, k) => lists[k].length ? `<div class="card"><div class="stats"><span><b>${t.lab}</b>, szansa ≥ ${pct(t.p)}</span></div>${lists[k].map(row).join("")}</div>` : "").join("") +
+    `<p class="note">Mecze z dzisiejszymi świeżymi kursami; szanse z kursów (nie z samego modelu), więc ⚠️ modelu ich nie wyklucza. Z każdego meczu najpewniejsza kombinacja w danym progu.
+      To nie jest kupon dnia (nie jest zapisywany ani rozliczany w bilansie). W STS kurs będzie niższy o marżę zakładu kreowanego,
+      a oczekiwany wynik jest ujemny jak przy każdym zakładzie bez przewagi nad rynkiem.</p>`;
+}
 function modelNote(p) {
   return p && p.model ? `<span>sam model <b>${p.model.map(pct).join(" / ")}</b>${p.src === "pinnacle" ? " · rynek: Pinnacle (świeży)" : p.src === "pl" ? " · rynek: polscy bukmacherzy (świeży)" : p.src === "avg" ? " · rynek: średnia kursów" : p.src === "sily" ? " · brak kursu: siły drużyn z kursów poprzednich meczów" : ""}</span>` : "";
 }
@@ -410,7 +529,7 @@ function upCard(m) {
         <span>Wynik <b>${esc(p.top_score)}</b></span>
         <span>Over 2.5 <b>${pct(p.p_over25)}</b></span>
         <span>BTTS <b>${pct(p.p_btts)}</b></span>${ouNote(m)}${modelNote(p)}${isDrawy(p) && !live && !L ? drawOddsNote(m) : ""}</div>` : ""}
-      ${oddsRow(m)}${betRow(m)}${warnRow(m)}${moreRow(m)}${smRow(m)}
+      ${oddsRow(m)}${betRow(m)}${warnRow(m)}${moreRow(m)}${bbRow(m)}${smRow(m)}
       ${w ? `<div class="stats"><span>${WX(w.weather_code)} <b>${Math.round(w.temp_c)}°C</b></span>
         <span>💧 <b>${w.precip_mm.toFixed(1)} mm</b></span><span>💨 <b>${Math.round(w.wind_kmh)} km/h</b></span></div>` : ""}
       ${inj ? `<details class="inj"><summary>🩹 Nieobecni: ${inj}</summary>${injList(m.inj_home, m.home)}${injList(m.inj_away, m.away)}</details>` : ""}
@@ -799,7 +918,7 @@ function dayCoupon() {
   if (!C || !C.coupons.length) return `<div class="empty">Pierwszy kupon pojawi się po najbliższej aktualizacji danych.</div>`;
   const [last, ...rest] = C.coupons;
   const open = rest.filter(c => c.status === "pending"), past = rest.filter(c => c.status !== "pending" && c.status !== "none");
-  let h = couponCard(last, true);
+  let h = couponCard(last, true) + bbToday();
   const copy = last.status === "pending" && (last.legs || []).some(l => l.date && new Date(l.date) > new Date());
   if (copy) h += `<div class="btns" style="margin:-2px 0 8px"><button class="btn" data-copyday="1">✍️ Przenieś do mojego kuponu</button></div>`;
   h += `<p class="note">Zasady: z meczów dnia kuponu (czas polski) wybieram do ${C.rules.legs} typów 1X2 o najwyższym prawdopodobieństwie (gdy pewny jest tylko jeden mecz – kupon z jednego typu, od ${C.rules.single_from ?? 15}:00), każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
@@ -1038,6 +1157,7 @@ const legLabel = l => { const k = smKey(l.mk);
   if (l.mk === "TA") return `Gole ${T(l.away).name} ${ou}`;
   if (l.mk === "BTTS") return `Obie strzelą: ${l.pick === 0 ? "tak" : "nie"}`;
   if (l.mk === "DC") return `Podwójna szansa ${DC_LAB[l.pick]}`;
+  if (l.mk === "BB") return `🧩 ${bbLabel(l.pick, l.home, l.away)}`;
   return MK_LAB[l.mk]?.[l.pick] ?? l.mk; };
 const inSlip = (id, mk, pick, line) => MY.slip.some(l => l.id === id && (mk == null || (l.mk === mk && l.pick === pick && (line == null || l.line == null || Math.abs(l.line - line) < 1e-6))));
 // kurs do typu z rynków dodatkowych PropLine: STS (gdy wybrany) → najlepszy PL → brak (Pinnacle tylko jako porównanie)
@@ -1062,6 +1182,10 @@ function myOffer(m, mk, pick, line) {
     const prob = p ? goalProb(mk, pick, line, p.exp_home, p.exp_away, p) : null;
     const o = PX_MKT[mk] ? pxOdds(m, PX_MKT[mk], line ?? 0, pick) : { odds: null, book: null, src: null, sts: null, fair: null };
     return { ...o, prob, ...(LINE_MK.has(mk) ? { line, eh: p?.exp_home, ea: p?.exp_away } : {}) };
+  }
+  if (mk === "BB") {   // zakład kreowany: kurs zawsze wpisywany ręcznie (np. ze STS), szansa z rozkładu dopasowanego do kursów
+    const f = bbFit(m);
+    return { odds: null, book: null, src: null, sts: null, fair: null, prob: f ? bbProb(f.lh, f.la, pick) : null };
   }
   if (mk === "1X2") {
     const prob = p ? [p.p_home, p.p_draw, p.p_away][pick] : null;
@@ -1103,6 +1227,7 @@ function myToggle(id, mk, pick, line) {
       fair: o.fair ?? null, ...(smKey(mk) ? { line: o.line, exp: o.exp } : {}), ...(LINE_MK.has(mk) ? { line: o.line, eh: o.eh, ea: o.ea } : {}) });
     if (smKey(mk)) SM_OPEN.add(id);
     if (PX_MKT[mk] && mk !== "OU" || LINE_MK.has(mk)) MORE_OPEN.add(id);
+    if (mk === "BB") BB_OPEN.add(id);
     MY.slip.sort((a, b) => a.date.localeCompare(b.date));
   }
   mySave();
@@ -1141,6 +1266,7 @@ function legResult(l) {
       return { res: (v > l.line) === (l.pick === 0) ? "won" : "lost", hg, ag };
     }
     const won = l.mk === "1X2" ? o === l.pick
+      : l.mk === "BB" ? bbWon(l.pick, hg, ag)
       : l.mk === "BTTS" ? (hg > 0 && ag > 0) === (l.pick === 0)
       : l.mk === "DC" ? o !== [2, 1, 0][l.pick]
       : (hg + ag > 2.5) === (l.pick === 0);
@@ -1298,6 +1424,10 @@ function myClick(b) {
   const d = b.dataset;
   if (d.add) { const [id, mk, pk, ln] = d.add.split("|"); myToggle(Number(id), mk, Number(pk), ln != null ? Number(ln) : undefined); return true; }
   if (d.cpv) { S.cpView = d.cpv; S.myDel = null; return true; }
+  if (d.bbrisky) {   // „kupon ryzykowny” → mój kupon (kursy do wpisania ze STS)
+    for (const x of d.bbrisky.split(",")) { const [id, pk] = x.split(":").map(Number); if (!inSlip(id, "BB", pk)) myToggle(id, "BB", pk); }
+    S.cpView = "mine"; scrollTo(0, 0); return true;
+  }
   if (d.usests != null) { const l = MY.slip[Number(d.usests)]; if (l && l.sts) { l.odds = l.sts; l.book = "STS"; l.src = "pl"; mySave(); } return true; }
   if (d.pref) {   // podpowiadany kurs: najlepszy polski bukmacher albo STS (typy z kursem wpisanym ręcznie zostają)
     MY.pref = d.pref;
@@ -1444,7 +1574,8 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("change", e => { if (e.target.id === "my-real") myInput(e.target); });
 document.addEventListener("toggle", e => { if (e.target.dataset?.man) S.manOpen = e.target.open; const id = e.target.dataset?.sm; if (id) e.target.open ? SM_OPEN.add(Number(id)) : SM_OPEN.delete(Number(id));
-  const mo = e.target.dataset?.more; if (mo) e.target.open ? MORE_OPEN.add(Number(mo)) : MORE_OPEN.delete(Number(mo)); }, true);
+  const mo = e.target.dataset?.more; if (mo) e.target.open ? MORE_OPEN.add(Number(mo)) : MORE_OPEN.delete(Number(mo));
+  const bo = e.target.dataset?.bb; if (bo) e.target.open ? BB_OPEN.add(Number(bo)) : BB_OPEN.delete(Number(bo)); }, true);
 document.addEventListener("input", e => { if (e.target.id === "q") $("qres").innerHTML = searchList(e.target.value); else myInput(e.target); });
 
 // tryb aplikacji: działanie offline (service worker) i informacja o braku sieci

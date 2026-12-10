@@ -202,6 +202,15 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   do wpisania; Pinnacle („P”) tylko do porównania. Zielony przycisk = najlepszy kurs PL × 0,88 × uczciwa szansa Pinnacle − 1
   ≥ `value_edge` (jak dziennik „pl”, nie prognoza modelu). Linia całkowita i równy wynik = zwrot. Rożne/kartki w „📐”
   pokazują linie Pinnacle i główną linię „Pinnacle uczciwie x% (model y%)”.
+- Zakład kreowany (od 10.12.2026, tylko w przeglądarce, `BB`/`bbFit`/`bbRow`/`bbToday` w `dashboard_template.html`): rozwijane
+  „🧩 Zakład kreowany” przy nadchodzącym meczu – wygrana drużyny (p ≥ 35%) + pow. 1,5/2,5/3,5, pon. 3,5, czyste konto, obie strzelą,
+  2+/3+ gole drużyny, różnica 2+/3+ (typ `BB`, pick = indeks w `BB`, +20 = gość). Szansa łączna z macierzy Poissona dopasowanej do
+  RYNKU: λ tak, by p(1) − p(2) = prognoza łączona, a suma goli = uczciwa szansa Over Pinnacle na linii x,5 (30–70%), inaczej para O/U 2,5
+  kursów PL bez marży, inaczej xG modelu. Pokazywany kurs uczciwy (1/p) i „opłaca się od” = 1/(0,88·p); kurs ze STS wpisuje się ręcznie
+  (STS liczy zależność sam i dokłada marżę). W zakładce Kupon (pod kuponem dnia) „🧩 Zakłady kreowane na dziś”: mecze dnia ze świeżym rynkiem
+  (`src` pinnacle/pl; ⚠️ modelu nie wyklucza, bo szanse są z kursów), progi kursu uczciwego ≥ 1,5 (p ≥ 45%) i ≥ 2,0 (p ≥ 33%), po jednym typie
+  z meczu, oraz „🎲 Kupon ryzykowny” = 3 najpewniejsze z progu 1,5 (przycisk → Mój kupon). Nie zapisywane w bazie, bez bilansu.
+  Powód: 10.12.2026 (same puchary) kupon dnia pusty, właściciel chciał wyższych kursów z uczciwą szansą. Bez wyniku do przerwy (brak danych o połowach).
 - Aplikacja (od 1.12.2026): zakładka „Dziś” (domyślna; ulubione drużyny, dzisiejsze mecze), strona drużyny po dotknięciu
   nazwy (miejsce, siła, ostatnie mecze z `hist` w danych strony – `dashboard.HIST` = 8, najbliższe mecze), ulubione ⭐
   w localStorage (`S.fav`, filtr „Ulubione”), wyszukiwarka 🔍, wykres kalibracji w zakładce Model (`backtest.calibration`,
