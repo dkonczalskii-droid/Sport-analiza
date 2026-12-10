@@ -40,6 +40,11 @@ def test_all():
     assert bt["model"]["log_loss"] < bt["baseline"]["log_loss"]
 
     assert run.predict_upcoming(con, m, now) > 0
+    from sportdata import sily
+    rt = sily.MarketRatings().fit(played, now, sily.pl_fair_finished(con))
+    assert run.predict_upcoming(con, m, now, 0.05, rt) > 0
+    srcs = {r[0] for r in con.execute("SELECT mkt_src FROM predictions")}
+    print("źródła rynku w prognozach:", srcs, "|", rt)
     from sportdata import dashboard
     out = dashboard.build(con, m, bt, now)
     html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
@@ -923,6 +928,47 @@ def test_typ_remisu():
 
 
 
+def test_sily_z_kursow():
+    """Siły drużyn z kursów: λ odtwarzają szanse rynku, model ocenia drużyny jak rynek, mecze bez kursu dostają 'sily'."""
+    import math
+    from datetime import timedelta
+    from sportdata import sily
+    from sportdata.model import PoissonModel
+    # λ → szanse → λ: odwrotność rozkładu Poissona
+    for lh, la in ((1.6, 1.1), (0.7, 2.4), (2.9, 0.4)):
+        pm = PoissonModel(goals_shrink=1.0)
+        pm.mu, pm.home_adv, pm.att, pm.dfn = 1.0, 1.0, {1: lh, 2: la}, {1: 1.0, 2: 1.0}
+        p = pm.predict(1, 2)
+        a, b = sily.lambdas([p["p_home"], p["p_draw"], p["p_away"]], p["p_over25"])
+        assert abs(a - lh) < 0.02 and abs(b - la) < 0.02, (lh, la, a, b)
+    a, b = sily.lambdas([0.45, 0.27, 0.28], None, total=2.5)   # bez O/U: suma = średnia rozgrywek
+    assert abs(a + b - 2.5) < 1e-9 and a > b
+    # drużyny o znanej sile; kursy z prawdziwych λ (bez marży) – gole losowe nie są potrzebne
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    force = {t: 0.6 + 0.08 * t for t in range(10)}
+    played = []
+    for d in range(120):
+        h, a_ = d % 10, (d * 3 + 1) % 10
+        if h == a_:
+            continue
+        lh, la = 1.35 * force[h] / force[a_] ** 0.5, 1.1 * force[a_] / force[h] ** 0.5
+        pm = PoissonModel(goals_shrink=1.0)
+        pm.mu, pm.home_adv, pm.att, pm.dfn = 1.0, 1.0, {1: lh, 2: la}, {1: 1.0, 2: 1.0}
+        p = pm.predict(1, 2)
+        played.append(dict(id=d, home=h, away=a_, hg=1, ag=1, comp="XX",
+                           date=(now - timedelta(days=120 - d)).isoformat(),
+                           odds=[1 / p["p_home"], 1 / p["p_draw"], 1 / p["p_away"]], odds_pre=None,
+                           ou_closing=[1 / p["p_over25"], 1 / (1 - p["p_over25"])], ou_pre=None))
+    r = sily.MarketRatings().fit(played, now)
+    hi, lo = r.predict(9, 0, "XX"), r.predict(0, 9, "XX")
+    assert hi and lo and hi[0] > 0.5 and lo[2] > 0.4 and hi[0] > lo[0] + 0.25, (hi, lo)
+    assert abs(sum(hi) - 1) < 1e-9
+    assert r.predict(9, 0, "CL") is None          # rozgrywki bez historii kursów → zostaje model goli
+    assert r.predict(9, 55, "XX") is None         # nieznana drużyna
+    assert "XX" in str(r)
+    print("✓ siły z kursów:", [round(x, 3) for x in hi])
+
+
 def test_kalibracja():
     """Codzienna kontrola kalibracji: nowa wersja kontra poprzednia na tych samych meczach, alarm i powiadomienie."""
     import random
@@ -999,4 +1045,5 @@ if __name__ == "__main__":
     test_finished_not_reverted()
     test_typ_remisu()
     test_kalibracja()
+    test_sily_z_kursow()
     print("OK")

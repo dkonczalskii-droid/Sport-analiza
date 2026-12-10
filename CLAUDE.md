@@ -111,6 +111,18 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   przesunięcie remisu +0,0014, temperatura +0,0025, forma dom/wyjazd +0,0007, forma 5 meczów +0,0028, mecze bezpośrednie
   −0,0001, Elo +0,0016, half-life 60 dni +0,0002; na kursach rynku też nic. Remisy są skalibrowane (p(X) 23,5% vs 22,4%),
   „0 typów X” wynika z typowania najbardziej prawdopodobnego wyniku (X prawie nigdy nie jest najwyższy, nawet u rynku).
+- Siły drużyn z kursów (`sportdata/sily.py`, od 10.12.2026, wersja 2026.12.9): mecz BEZ rynku (brak świeżego Pinnacle,
+  kursów PL i średniej „pre”) dostaje prognozę z `MarketRatings` zamiast z modelu goli (`predictions.mkt_src = 'sily'`,
+  blend_w = 0, m_* = dalej model goli). Dla rozegranych meczów z kursami (zamknięcia, inaczej „pre”; dla meczów bez plików –
+  Pinnacle z PropLine) `sily.lambdas` liczy λ rynku (suma z O/U 2,5, bez O/U = średnia goli rozgrywek; podział z p(1)/(p(1)+p(2))),
+  a `PoissonModel(half_life=30, prior=0,2, goals_shrink=1)` dopasowuje się do tych λ (okno 400 dni). Tylko rozgrywki z ≥ `MIN_COMP`
+  = 60 meczami z kursami i drużyny z ≥ `MIN_TEAM` = 5 – puchary zostają przy modelu goli. Test 10.12.2026 na archiwum
+  (2016/17–2025/26, 20 lig, 57 697 meczów, walk-forward): log-loss 1X2 1,0240 → 1,0079 (−0,0161, 95% −0,0176…−0,0145),
+  trafność 48,5% → 49,9%, lepiej w 20/20 ligach i 9/9 sezonach; średnia „pre” 1,0011. Kod produkcyjny na archiwum: 1,0072 vs
+  1,0230 (pokrycie 98%). Baza 10.12.2026, 14 tyg., 1091 meczów lig: 0,9862 vs 0,9988 (−0,0125 ± 0,0109), średnia „pre” 0,9807.
+  Gdy kurs jest, rynek wygrywa (waga sił w mieszance = 0); mieszanie z modelem goli też waga 0. Na 10.12.2026: 64 z 207
+  nadchodzących meczów (m.in. Ekstraklasa, Championship, 2. Bundesliga), puchary bez zmian (28 meczów). Odrzucone 10.12.2026:
+  xG z Understat (50% gole + 50% xG −0,0033, tylko top 5 lig), historia sędziego (korelacja z odchyleniem od rynku ~0).
 - Typ 1X2 i remisy (od 5.12.2026, wersja 2026.12.6, `model.pick` / `model.draw_flag`): typ = najwyższa szansa, ale **X**, gdy
   p(X) ≥ p(faworyta) − `DRAW_GAP` (6 pp); znacznik „🤝 mecz remisowy” przy p(X) ≥ `DRAW_FLAG` (30%). Prawdopodobieństwa bez zmian.
   Używane w aplikacji (karta meczu, wynik ✓/✗, sekcja „Remisy” w zakładce Model, `backtest["draws"]`, `live.x_n`…), w .ics i ntfy.
