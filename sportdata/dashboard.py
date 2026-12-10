@@ -167,7 +167,8 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
     # skuteczność prognoz zapisanych przed meczem (na żywo, nie backtest)
     live = {"n": 0, "log_loss": 0.0, "brier": 0.0, "hits": 0,
             "market_n": 0, "model_ll_m": 0.0, "market_ll": 0.0,
-            "draws": 0, "x_n": 0, "x_hits": 0, "flag_n": 0, "flag_draws": 0}
+            "draws": 0, "x_n": 0, "x_hits": 0, "x_exp": 0.0, "x_fav_hits": 0, "x_fav_exp": 0.0,
+            "flag_n": 0, "flag_draws": 0}
     ll_pairs, versions = [], {}
     for m in con.execute("""SELECT m.home_goals hg, m.away_goals ag, p.* FROM predictions p
                             JOIN matches m ON m.id=p.match_id WHERE m.status='FINISHED' AND m.home_goals IS NOT NULL"""):
@@ -176,7 +177,10 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
         hit = int(pick(probs) == r)
         live["draws"] += r == 1
         if pick(probs) == 1:
-            live["x_n"] += 1; live["x_hits"] += r == 1
+            # typ X porównany z tym, co dałby typ faworyta w tym samym meczu (uczciwa ocena reguły DRAW_GAP)
+            fav = 0 if probs[0] >= probs[2] else 2
+            live["x_n"] += 1; live["x_hits"] += r == 1; live["x_exp"] += probs[1]
+            live["x_fav_hits"] += r == fav; live["x_fav_exp"] += probs[fav]
         if draw_flag(probs):
             live["flag_n"] += 1; live["flag_draws"] += r == 1
         live["n"] += 1; live["log_loss"] += ll; live["brier"] += br

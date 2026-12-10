@@ -340,7 +340,8 @@ function pickOf(p) {
 const isDrawy = p => p.draw || p.p_draw >= (D.model.draw_flag ?? 1);
 function pickRow(p) {
   const pk = pickOf(p), lab = ["1", "X", "2"][pk];
-  return `<span>Typ <b>${lab}</b>${pk === 1 ? " (wyrównany mecz)" : ""}</span>${isDrawy(p) ? `<span class="tag" title="Remis bardziej prawdopodobny niż zwykle">🤝 mecz remisowy</span>` : ""}`;
+  const fv = p.p_home >= p.p_away ? 0 : 2, fp = fv ? p.p_away : p.p_home;
+  return `<span>Typ <b>${lab}</b>${pk === 1 ? ` (wyrównany mecz: X ${pct(p.p_draw)} · ${["1", "X", "2"][fv]} ${pct(fp)})` : ""}</span>${isDrawy(p) ? `<span class="tag" title="Remis bardziej prawdopodobny niż zwykle">🤝 mecz remisowy</span>` : ""}`;
 }
 // Remis: od jakiego kursu X się opłaca po podatku. Próg = (1 + value_edge) / (0,88 × p(X)), czyli jak typ value.
 // Zielony tylko przy świeżym Pinnacle w prognozie (jak value) i najlepszym kursie PL ≥ próg; inaczej próg orientacyjny.
@@ -426,7 +427,7 @@ function resCard(m) {
     if (p) {
       const pr = [p.p_home, p.p_draw, p.p_away], pick = pickOf(p), lab = ["1", "X", "2"][pick];
       const res = m.hg > m.ag ? 0 : m.hg === m.ag ? 1 : 2;
-      verdict = `<div class="stats"><span class="${pick === res ? "hit" : "miss"}">${pick === res ? `✓ trafiony typ ${lab}` : `✗ nietrafiony typ ${lab}`}</span>${isDrawy(p) ? `<span class="tag ${res === 1 ? "hit" : ""}">🤝 mecz remisowy${res === 1 ? " ✓" : ""}</span>` : ""}
+      verdict = `<div class="stats"><span class="${pick === res ? "hit" : "miss"}">${pick === res ? `✓ trafiony typ ${lab}` : `✗ nietrafiony typ ${lab}`}</span>${isDrawy(p) ? `<span class="tag ${res === 1 ? "hit" : ""}">🤝 mecz remisowy${res === 1 ? " ✓" : ""}</span>` : ""}${pick === 1 ? (fv => `<span class="mut">typ faworyta ${["1", "X", "2"][fv]} byłby ${fv === res ? "✓" : "✗"}</span>`)(pr[0] >= pr[2] ? 0 : 2) : ""}
         <span>szansa wyniku wg modelu <b>${pct(pr[res])}</b></span><span>xG <b>${p.exp_home.toFixed(1)}–${p.exp_away.toFixed(1)}</b></span></div>`;
       const v = m.value;
       if (v) verdict += `<div class="stats"><span class="${v.i === res ? "hit" : "miss"}">value ${["1", "X", "2"][v.i]} @ ${v.odds.toFixed(2)}: ${v.i === res ? `wygrany (+${(v.odds - 1).toFixed(2)} j.)` : "przegrany (−1 j.)"}</span></div>`;
@@ -831,12 +832,19 @@ function drawsSection() {
   let h = `<div class="day">Remisy: typ X i 🤝 mecze remisowe</div><div class="card"><table>
     <tr><th class="l"></th><th>Mecze</th><th>Remisy</th><th>Typy X</th><th>🤝 mecze remisowe</th></tr>
     ${l && l.n ? row("Na żywo (zapisane prognozy)", l) : ""}${b ? row(`Backtest ${D.backtest.weeks} tyg.`, b) : ""}</table>
+    ${l && l.x_n && l.x_fav_hits != null ? `<p class="note"><b>Typy X na żywo vs typ faworyta w tych samych meczach:</b> X trafione ${l.x_hits} z ${l.x_n} (oczekiwano ${l.x_exp.toFixed(1).replace(".", ",")}),
+      faworyt trafiłby ${l.x_fav_hits} (oczekiwano ${l.x_fav_exp.toFixed(1).replace(".", ",")}). ${(d => d === 0 ? "Reguła X na razie wychodzi na zero." : `Reguła X na razie ${d > 0 ? "zyskała" : "straciła"} ${Math.abs(d)} ${Math.abs(d) === 1 ? "trafienie" : Math.abs(d) < 5 ? "trafienia" : "trafień"}.`)(l.x_hits - l.x_fav_hits)}
+      Na historii X i faworyt w takich meczach wchodzą prawie równie często (34% vs 35%), więc rzetelna ocena wymaga ok. 150–200 typów X – kilka czy kilkanaście to przypadek.</p>` : ""}
     ${b ? `<p class="note">Trafność typów w backteście: z typem X <b>${p1(b.acc_pick)}</b>, gdyby typować tylko najwyższą szansę ${p1(b.acc_argmax)}.</p>` : ""}
     <p class="note">Remis prawie nigdy nie ma najwyższej szansy (zwykle 22–33%), więc typ „najbardziej prawdopodobny wynik” nigdy nie dawał X.
     Teraz typ to <b>X</b>, gdy remis traci do faworyta najwyżej ${Math.round(M.draw_gap * 100)} pp: na 21,7 tys. meczów z lat 2019–26 to ok. 3 mecze na 100, X wchodził w 32% (średnio remis 25%), a trafność wszystkich typów zmieniła się o −0,1 pp, czyli w granicach przypadku.
     Szersza reguła (X przy każdym p(X) ≥ ${Math.round(M.draw_flag * 100)}%) obniżała trafność o 0,7 pp, dlatego takie mecze dostają tylko znacznik
     <b>🤝 mecz remisowy</b>: kończą się remisem w ok. 31% przypadków, przy średniej 25%. To nie jest sygnał do zakładu: remis grany po średnim kursie w tych meczach dawał w backteście ok. −15% po podatku.
-    Test z 6.12.2026 (80 tys. meczów, 17 lig, 2012–26): żadna dodatkowa cecha (Under, wyrównanie sił, liga, „remisowe” drużyny, końcówka sezonu) nie poprawia szansy remisu ponad kurs Pinnacle, a remis, podwójna szansa i Under w meczach z wysokim p(X) tracą po podatku 12–20%. Dlatego w zakładce Dziś jest „🤝 Remisy dnia” z progiem opłacalnego kursu X zamiast dodatkowych typów.</p></div>`;
+    Test z 6.12.2026 (80 tys. meczów, 17 lig, 2012–26): żadna dodatkowa cecha (Under, wyrównanie sił, liga, „remisowe” drużyny, końcówka sezonu) nie poprawia szansy remisu ponad kurs Pinnacle, a remis, podwójna szansa i Under w meczach z wysokim p(X) tracą po podatku 12–20%. Dlatego w zakładce Dziś jest „🤝 Remisy dnia” z progiem opłacalnego kursu X zamiast dodatkowych typów.
+    Test z 10.12.2026 (te same 80 tys. meczów, reguła wybrana na 2012–19, sprawdzona na 2019–26) szukał lepszego warunku typu X: próg osobny dla każdej ligi,
+    oczekiwana liczba goli (Under 2,5), ruch kursu remisu do zamknięcia, świeże kursy zamknięcia zamiast „pre”, różnica Pinnacle vs średnia rynku,
+    „remisowość” drużyn z ostatnich 20 meczów, linia handicapu azjatyckiego, „premia remisowa” (p(X) z kursu vs p(X) z Poissona dopasowanego do 1X2 i O/U 2,5),
+    węższe i szersze progi oraz model ML z tymi cechami. Żaden wariant nie był lepszy od obecnych 6 pp na obu okresach: typ X trafia ok. 34%, faworyt w tych meczach ok. 35%.</p></div>`;
   return h;
 }
 
