@@ -7,7 +7,7 @@ import argparse
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
-from . import db, korekty, model as mdl, dashboard, odds, health, coupon, value, clv, journal, kalendarz, notify, markets, kalibracja
+from . import db, korekty, sily, model as mdl, dashboard, odds, health, coupon, value, clv, journal, kalendarz, notify, markets, kalibracja
 from .config import LEAGUES, UPCOMING_DAYS, iso
 from .sources import football_data, football_data_csv, schedules, cups, weather, injuries, propline, propline_rynki
 
@@ -116,10 +116,11 @@ def finished_matches(con):
     return out
 
 
-def predict_upcoming(con, model, now, blend_w=1.0):
+def predict_upcoming(con, model, now, blend_w=1.0, ratings=None):
     """Prognozy na najbliższe dni. Gdy mecz ma kursy przed meczem, prognoza = model połączony z rynkiem
-    (waga modelu `blend_w` dobrana w backteście); bez kursów – sam model. Rynek = świeży Pinnacle z PropLine,
-    gdy jest (`model.market_for`), inaczej średnia „pre”; źródło w predictions.mkt_src.
+    (waga modelu `blend_w` dobrana w backteście). Rynek = świeży Pinnacle z PropLine, gdy jest
+    (`model.market_for`), inaczej średnia „pre”; źródło w predictions.mkt_src. Bez kursów (od 2026.12.9) –
+    siły drużyn z kursów poprzednich meczów (`sily.MarketRatings`, mkt_src „sily”), a gdy ich brak (puchary) – sam model.
     `predictions` trzyma ostatnią prognozę sprzed startu (rozegranych meczów nie ruszamy), a każda nowa prognoza
     (inna wersja modelu, inne liczby albo kurs) jest dopisywana do `prediction_log` – historia się nie gubi."""
     book = odds.by_match(con)
@@ -136,8 +137,12 @@ def predict_upcoming(con, model, now, blend_w=1.0):
         raw = [p["p_home"], p["p_draw"], p["p_away"]]
         pre = (book.get(r["id"]) or {}).get("pre")
         market, src = mdl.market_for(pre, pl.get(r["id"]), now)
-        final = mdl.blend(raw, market, blend_w)
-        w = blend_w if market else 1.0
+        if market:
+            final, w = mdl.blend(raw, market, blend_w), blend_w
+        else:
+            # brak rynku: siły z kursów zamiast modelu goli (mieszanka z modelem goli nic nie dawała – waga 0)
+            rated = ratings.predict(r["home_id"], r["away_id"], r["competition"]) if ratings else None
+            final, w, src = (rated, 0.0, "sily") if rated else (list(raw), 1.0, None)
         taken = pre if pre and mdl.market_probs(pre) else (None, None, None)   # kurs do gry/CLV: średnia „pre”
         # nadpisujemy tylko przed meczem → w bazie zostaje ostatnia prognoza sprzed startu
         con.execute("""INSERT OR REPLACE INTO predictions (match_id, p_home, p_draw, p_away, exp_home, exp_away,
@@ -161,6 +166,10 @@ def predict_upcoming(con, model, now, blend_w=1.0):
     con.commit()
     print(f"  wersja modelu {ver}: {len(rows)} prognoz, {logged} nowych wpisów w historii prognoz")
     return len(rows)
+
+
+def _ratings(con, played, now):
+    return sily.MarketRatings().fit(played, now, sily.pl_fair_finished(con))
 
 
 def stat_markets(con, now):
@@ -218,7 +227,8 @@ def main():
     blend_w = (bt or {}).get("blend", {}) or {}
     blend_w = blend_w.get("w", 1.0)
     print(f"  waga modelu w prognozie łączonej z kursami: {blend_w:.2f} (0 = same kursy, 1 = sam model)")
-    step("prognozy", predict_upcoming, con, model, now, blend_w)
+    ratings = step("siły drużyn z kursów (dla meczów bez kursu)", _ratings, con, played, now)
+    step("prognozy", predict_upcoming, con, model, now, blend_w, ratings)
     stat = step("rożne, kartki, faule, strzały (prognozy informacyjne)", stat_markets, con, now)
     step("typy value (zapis przed meczem)", value.track, con, now)
     step("wirtualny dziennik (zapis przed meczem)", journal.track, con, now)

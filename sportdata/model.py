@@ -19,7 +19,7 @@ from .config import (MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS,
 # Podbij MODEL_VERSION przy świadomej zmianie modelu i dopisz opis w MODEL_NOTES. Dodatkowo do wersji
 # doklejany jest skrót kodu modelu i jego parametrów – zmiana bez podbicia też da nową wersję, więc
 # prognozy z różnych wersji nigdy się nie pomieszają.
-MODEL_VERSION = "2026.12.8"
+MODEL_VERSION = "2026.12.9"
 MODEL_NOTES = {
     "2026.12.1": "Poisson atak/obrona, μ i H osobno dla lig, prognoza łączona z kursami (waga z backtestu)",
     "2026.12.2": "Marża zdejmowana z kursów metodą potęgową zamiast proporcjonalnej (mniej zawyżeni outsiderzy)",
@@ -29,14 +29,15 @@ MODEL_NOTES = {
     "2026.12.6": "Typ X, gdy remis jest najwyżej 6 pp za faworytem (DRAW_GAP), i znacznik 🤝 „mecz remisowy” przy p(X) ≥ 30% (DRAW_FLAG); prawdopodobieństwa bez zmian",
     "2026.12.7": "Suma oczekiwanych goli ściągana do średniej rozgrywek (T → s·T^0,8, MODEL_GOALS_SHRINK): mniej zawyżonych goli w meczach z mocnym atakiem i słabą obroną; podział goli między drużyny bez zmian",
     "2026.12.8": "Rynek w prognozie łączonej: świeży Pinnacle, a gdy go brak – świeże kursy polskich bukmacherów bez marży (przed starą średnią „pre”); Championship w PropLine; częstsze odczyty kursów przed meczami",
+    "2026.12.9": "Mecze bez kursu (np. dalsze kolejki, część Ekstraklasy) prognozowane z sił drużyn liczonych z kursów poprzednich meczów zamiast z goli (archiwum 57,7 tys. meczów: log-loss −0,016, trafność +1,4 pp); puchary bez zmian",
 }
 
 
 def version():
-    """Np. „2026.12.1+3fa2c1d”: numer nadany ręcznie + skrót kodu (model.py, value.py) i parametrów modelu."""
+    """Np. „2026.12.1+3fa2c1d”: numer nadany ręcznie + skrót kodu (model.py, value.py, sily.py) i parametrów modelu."""
     h = hashlib.sha1()
     here = Path(__file__).resolve().parent
-    for name in ("model.py", "value.py"):
+    for name in ("model.py", "value.py", "sily.py"):
         h.update((here / name).read_bytes())
     h.update(repr((MODEL_HALF_LIFE_DAYS, MODEL_PRIOR_MATCHES, MODEL_MAX_GOALS, MODEL_LEAGUE_PRIOR,
                    MODEL_GOALS_SHRINK)).encode())

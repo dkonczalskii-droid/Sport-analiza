@@ -328,7 +328,7 @@ function moreRow(m) {   // „🎯 Więcej rynków”: gole O/U 0,5–4,5, obie 
 }
 
 function modelNote(p) {
-  return p && p.model ? `<span>sam model <b>${p.model.map(pct).join(" / ")}</b>${p.src === "pinnacle" ? " · rynek: Pinnacle (świeży)" : p.src === "pl" ? " · rynek: polscy bukmacherzy (świeży)" : p.src === "avg" ? " · rynek: średnia kursów" : ""}</span>` : "";
+  return p && p.model ? `<span>sam model <b>${p.model.map(pct).join(" / ")}</b>${p.src === "pinnacle" ? " · rynek: Pinnacle (świeży)" : p.src === "pl" ? " · rynek: polscy bukmacherzy (świeży)" : p.src === "avg" ? " · rynek: średnia kursów" : p.src === "sily" ? " · brak kursu: siły drużyn z kursów poprzednich meczów" : ""}</span>` : "";
 }
 
 // typ 1X2 (model.pick): najwyższa szansa, a X także wtedy, gdy remis traci do faworyta ≤ draw_gap (6 pp)

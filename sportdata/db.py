@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS predictions (
     blend_w REAL,                            -- waga modelu w prognozie łączonej (1 = bez kursów)
     model_version TEXT,                      -- wersja modelu (model.version()); NULL = sprzed wersjonowania
     odds_h REAL, odds_d REAL, odds_a REAL,   -- kurs „pre” (średnia rynku) z chwili prognozy – do CLV
-    mkt_src TEXT                             -- skąd rynek w prognozie łączonej: pinnacle / pl / avg / NULL (sam model)
+    mkt_src TEXT                             -- skąd rynek w prognozie łączonej: pinnacle / pl / avg / sily (siły z kursów, mecz bez kursu) / NULL (sam model)
 );
 -- Historia prognoz: każda NOWA prognoza (inna wersja modelu albo inne liczby) dopisywana, nigdy nadpisywana.
 -- `predictions` trzyma ostatnią prognozę sprzed startu, a tu zostaje cały ślad, łącznie ze starszymi wersjami.
