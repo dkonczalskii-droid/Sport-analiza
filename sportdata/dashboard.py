@@ -7,7 +7,7 @@ from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
 from . import markets as markets_mod, season as season_mod, odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats, kalibracja as kal_mod
 from .sources import propline, propline_rynki
 from .model import (outcome, score_probs, pick, draw_flag, DRAW_GAP, DRAW_FLAG, market_probs, market_probs2, version, VALUE_EDGE, VALUE_EDGE_GROSS, TAX, VALUE_ODDS,
-                    TRUST_GAP, FEW_MATCHES, MODEL_NOTES)
+                    TRUST_GAP, FEW_MATCHES, MODEL_NOTES, _dt)
 
 
 HIST = 8   # tyle ostatnich meczów drużyny trafia na stronę drużyny
@@ -68,6 +68,18 @@ def drift_warnings(d):
     return out
 
 
+def fresh_fair(pl, now, max_age_h=value_mod.FRESH_MAX_AGE_H):
+    """Uczciwe szanse Pinnacle [1, X, 2] (bez marży, suma 1) z odczytu ≤ max_age_h godzin (wiek od fair_at); inaczej None.
+    Do porównania „Kursy PL vs uczciwe” w aplikacji (tu, a nie w value.py, żeby nie zmieniać wersji modelu)."""
+    if not pl or not pl.get("fair") or now is None:
+        return None
+    at = pl.get("fair_at") or pl.get("updated_at")
+    if not at or not 0 <= (now - _dt(at)).total_seconds() / 3600 <= max_age_h:
+        return None
+    s = sum(pl["fair"])
+    return [x / s for x in pl["fair"]]
+
+
 def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=None, stat=None, kal=None):
     teams = {r["id"]: dict(r) for r in con.execute("SELECT * FROM teams")}
     wx = {r["match_id"]: dict(r) for r in con.execute("SELECT * FROM weather")}
@@ -118,6 +130,11 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
                            "book": [value_mod.book_name(b) for b in (f.get("book") or [None] * 3)]}
                 if f.get("sts"):   # kurs STS osobno (bukmacher właściciela)
                     d["pl"]["sts"] = [round(x, 2) for x in f["sts"]]
+                if f.get("fortuna"):
+                    d["pl"]["fortuna"] = [round(x, 2) for x in f["fortuna"]]
+                fair = fresh_fair(f, now)   # uczciwe szanse Pinnacle (≤ 36 h) – „Kursy PL vs uczciwe”
+                if fair:
+                    d["pl"]["fair"] = [round(x, 4) for x in fair]
             if m["id"] in pxs:   # rynki dodatkowe: [linia, strona, kurs PL, bukmacher, STS, Pinnacle, uczciwa szansa]
                 d["px"] = pxs[m["id"]]
         # kiedy nie ufać samemu modelowi (progi sprawdzone w backteście, zob. zakładka Model)
