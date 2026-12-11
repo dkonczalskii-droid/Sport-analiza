@@ -56,6 +56,7 @@ jobs:
           FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
           PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           HARMONOGRAM: ${{ github.event.schedule }}
         run: |

@@ -46,6 +46,7 @@ LEAGUES = load_leagues()
 FOOTBALL_DATA_TOKEN = os.environ.get("FOOTBALL_DATA_TOKEN", "")
 APIFOOTBALL_KEY = os.environ.get("APIFOOTBALL_KEY", "")  # opcjonalny – kontuzje
 PROPLINE_API_KEY = os.environ.get("PROPLINE_API_KEY", "")  # opcjonalny – kursy STS/Fortuny i Pinnacle (dziennik)
+ODDS_API_KEY = os.environ.get("ODDS_API_KEY", "")  # opcjonalny – kursy pucharów z The Odds API (darmowy plan)
 
 USER_AGENT = "sportdata-personal-app/1.0"
 
