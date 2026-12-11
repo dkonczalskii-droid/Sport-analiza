@@ -17,7 +17,8 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   generowany jest tylko `docs/index.html`. Workflow publikuje cały katalog `docs/`. Źródło ikony: `docs/icons/icon.svg`.
   Przy zmianie listy plików w `sw.js` podbij `VERSION`.
 - Sekrety w GitHub Actions: `FOOTBALL_DATA_TOKEN` (wymagany), `APIFOOTBALL_KEY` (opcjonalny, kontuzje – nieustawiony),
-  `PROPLINE_API_KEY` (opcjonalny, kursy polskich bukmacherów do dziennika), `NTFY_TOPIC` (opcjonalny, powiadomienia).
+  `PROPLINE_API_KEY` (opcjonalny, kursy polskich bukmacherów do dziennika), `ODDS_API_KEY` (opcjonalny, kursy pucharów
+  z The Odds API, darmowy plan), `NTFY_TOPIC` (opcjonalny, powiadomienia).
 
 ## Źródła danych
 - football-data.org v4: wyniki i terminarz, darmowy plan, limit 10 zapytań/min (w kodzie 6,5 s odstępu).
@@ -238,6 +239,13 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   (nadpisywany; regulamin PropLine zabrania publikowania zbiorów, a gałąź `data` jest publiczna). Dziennik: sposób „pl” =
   najlepszy kurs PL × szansa Pinnacle bez marży − 1 ≥ `EDGE`; CLV wobec ostatniego odczytu Pinnacle (2 przebiegi
   dziennie, więc przybliżenie zamknięcia). `journal.scan` = jak często najlepszy kurs PL bije uczciwą cenę (brutto i po podatku).
+  Kursy pucharów z The Odds API (`sources/oddsapi.py`, od 11.12.2026, sekret `ODDS_API_KEY`, darmowy plan 500 kredytów/mies.):
+  PropLine nie zwraca ok. 1/3 meczów LM/LE/LK. Tylko w pełnych przebiegach, 1 zapytanie (region eu, h2h = 1 kredyt) na rozgrywki,
+  gdy w ciągu `DAYS` = 3 dni jest mecz bez świeżego Pinnacle (ok. 180 kredytów/mies.); poniżej `MIN_LEFT` = 20 kredytów nie pyta.
+  Pinnacle → `pl_odds.fair_*` (rynek „pinnacle”), bez Pinnacle → średnia bukmacherów bez marży w `plf_*` (rynek „pl”, w aplikacji
+  „świeże kursy bukmacherów”), tylko gdy PropLine nie dał kursów PL. Nazwy dopasowuje `propline.match_event`. Test 11.12.2026
+  (495 meczów pucharowych): przeskalowanie sił z kursów lig na puchary −0,004 ± 0,008 (szum), korekta goli przy dużej różnicy
+  sił niestabilna między sezonami – nie wdrożone.
   Rynki dodatkowe (`sources/propline_rynki.py`, tabela `pl_props`, od 5.12.2026): event odds (1 zapytanie na mecz,
   id wydarzenia w `pl_odds.event_id`), mecze z najbliższych `HOURS` = 60 h, najwyżej `MAX_CALLS` = 250 na przebieg.
   Klucze: totals, both_teams_to_score, double_chance, total_corners, total_cards (klucz odrzucony przez API – 400/422 –

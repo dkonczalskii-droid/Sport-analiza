@@ -9,7 +9,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 from . import db, korekty, sily, model as mdl, dashboard, odds, health, coupon, value, clv, journal, kalendarz, notify, markets, kalibracja
 from .config import LEAGUES, UPCOMING_DAYS, iso
-from .sources import football_data, football_data_csv, schedules, cups, weather, injuries, propline, propline_rynki
+from .sources import football_data, football_data_csv, schedules, cups, weather, injuries, propline, propline_rynki, oddsapi
 
 
 def current_season(now):
@@ -95,6 +95,8 @@ def fetch_all(con, now):
     step("kursy polskich bukmacherów (PropLine)", propline.fetch, con, now)
     # gole O/U, obie strzelą, podwójna szansa, rożne, kartki – 1 zapytanie na mecz z najbliższych 60 h
     step("kursy rynków dodatkowych (PropLine)", propline_rynki.fetch, con, now)
+    # puchary, których PropLine nie zwraca: The Odds API (darmowy plan, ok. 6 kredytów dziennie, tylko pełne przebiegi)
+    step("kursy pucharów (The Odds API, zapas)", oddsapi.fetch, con, now)
     step("geolokalizacja stadionów", weather.geocode_teams, con)
     step("pogoda", weather.fetch_weather, con)
     step("kontuzje (opcjonalnie)", injuries.fetch_injuries, con, season)

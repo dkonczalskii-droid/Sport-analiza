@@ -674,6 +674,50 @@ def test_propline():
     print("✓ PropLine: kursy polskich bukmacherów i typ „pl”")
 
 
+def test_oddsapi():
+    """Kursy pucharów z The Odds API (bez internetu): Pinnacle → fair_*, bez Pinnacle → średnia w plf_*; oszczędzanie kredytów."""
+    from datetime import timedelta
+    from sportdata import model as m_
+    from sportdata.config import iso
+    from sportdata.sources import oddsapi as oa, propline as pr
+    con = db.connect(Path(tempfile.mkdtemp()) / "oa.db")
+    now = datetime(2026, 12, 15, 12, tzinfo=timezone.utc)
+    kick = now + timedelta(days=2)
+    con.executemany("INSERT INTO teams (id, name, short_name) VALUES (?,?,?)",
+                    [(1, "Riga FC", "Riga"), (2, "Atalanta BC", "Atalanta"), (3, "AFC Ajax", "Ajax"), (4, "Celtic FC", "Celtic")])
+    con.execute("INSERT INTO matches (id, competition, utc_date, status, home_id, away_id) VALUES (20,'ECL',?,'TIMED',1,2)", (iso(kick),))
+    con.execute("INSERT INTO matches (id, competition, utc_date, status, home_id, away_id) VALUES (21,'ECL',?,'TIMED',3,4)", (iso(kick),))
+    h2h = lambda home, away, o: {"key": "h2h", "outcomes": [{"name": home, "price": o[0]}, {"name": "Draw", "price": o[1]},
+                                                             {"name": away, "price": o[2]}]}
+    ev = lambda home, away, books: {"home_team": home, "away_team": away, "commence_time": iso(kick),
+                                    "bookmakers": [{"key": k, "markets": [h2h(home, away, o)]} for k, o in books.items()]}
+    calls = []
+
+    def fake(url, params):
+        calls.append(url)
+        assert params["regions"] == "eu" and params["markets"] == "h2h"
+        if url.endswith("/soccer_uefa_europa_conference_league/odds"):
+            return [ev("Riga FC", "Atalanta BC", {"pinnacle": [7.5, 5.0, 1.40], "unibet_eu": [7.0, 4.8, 1.38]}),
+                    ev("Ajax", "Celtic", {"unibet_eu": [1.9, 3.6, 3.9], "betsson": [1.95, 3.5, 3.8]})], 480
+        return [], 479
+    msg = oa.fetch(con, now, fake)
+    assert len(calls) == 1 and "Pinnacle w 1" in msg and "średnia bukmacherów w 1" in msg and "480" in msg, msg
+    lat = pr.latest(con)
+    assert abs(sum(lat[20]["fair"]) - 1) < 1e-9 and lat[20]["fair"][2] > 0.6 and lat[20]["best"] is None
+    assert lat[21]["fair"] is None and lat[21]["plfair"] and abs(sum(lat[21]["plfair"]) - 1) < 1e-9
+    mk, src = m_.market_for(None, lat[20], now)
+    assert src == "pinnacle" and mk[2] > 0.6
+    assert m_.market_for(None, lat[21], now)[1] == "pl"
+    # świeży Pinnacle przy obu meczach → bez zapytań (kredyty)
+    con.execute("UPDATE pl_odds SET fair_h=0.2, fair_d=0.3, fair_a=0.5, fair_at=? WHERE match_id=21", (now.isoformat(),))
+    calls.clear()
+    assert "pominięte" in oa.fetch(con, now, fake) and not calls
+    # brak klucza i brak podmiany = krok pomijany
+    from sportdata import config
+    assert "pomijam" in oa.fetch(con, now) if not config.ODDS_API_KEY else True
+    print("✓ The Odds API: kursy pucharów (Pinnacle albo średnia bukmacherów)")
+
+
 def test_propline_rynki():
     """Rynki dodatkowe z PropLine (gole O/U, BTTS, podwójna szansa, rożne, kartki): parsowanie, Pinnacle bez marży,
     pominięcie nieznanego klucza rynku (HTTP 400) i dane dla aplikacji."""
@@ -1039,6 +1083,7 @@ if __name__ == "__main__":
     test_journal()
     test_propline()
     test_propline_rynki()
+    test_oddsapi()
     test_season_and_drift()
     test_kalendarz_i_powiadomienia()
     test_markets()
