@@ -247,6 +247,40 @@ function betRow(m) {
     : `najlepsza przewaga po podatku ${b.ev >= 0 ? "+" : "−"}${Math.abs(b.ev * 100).toFixed(1).replace(".", ",")}% (${["1", "X", "2"][b.i]}), próg +${Math.round(D.model.value_edge * 100)}%`;
   return `<div class="stats"><span>⛔ <b>BRAK ZAKŁADU</b>: ${why}</span></div>`;
 }
+// 🇵🇱 Kursy PL vs uczciwe: najlepszy kurs polskiego bukmachera, STS i Fortuna wobec uczciwej ceny Pinnacle (bez marży,
+// odczyt ≤ 36 h). Przewaga po podatku = szansa × kurs × 0,88 − 1; „opłaca się od” = (1 + próg value) / (0,88 × szansa).
+// Liczone z kursów (Pinnacle), nie z prognozy modelu – tak jak dziennik „pl”. Na 399 wynikach z 1–10.12.2026: 0 na plus.
+function plEdge(m) {
+  const f = m.pl?.fair; if (!f || !m.pl.odds) return null;
+  return [0, 1, 2].map(i => ({ i, p: f[i], best: m.pl.odds[i], book: m.pl.book?.[i], sts: m.pl.sts?.[i] ?? null, fortuna: m.pl.fortuna?.[i] ?? null,
+    need: (1 + (D.model.value_edge ?? 0.02)) / (TAXR() * f[i]), ev: f[i] * m.pl.odds[i] * TAXR() - 1 }));
+}
+const sgn = x => `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(1).replace(".", ",")}%`;
+function plRow(m) {
+  const E = plEdge(m); if (!E) return "";
+  const ok = e => e.ev >= (D.model.value_edge ?? 0.02), b = E.reduce((a, e) => e.ev > a.ev ? e : a);
+  const cell = (o, e) => o ? `<b class="${o >= e.need - 1e-9 ? "hit" : ""}">${o.toFixed(2)}</b>` : `<span class="mut">–</span>`;
+  const rows = E.map(e => `<tr><td class="l">${["1", "X", "2"][e.i]}</td><td>${(1 / e.p).toFixed(2)}</td><td>${e.need.toFixed(2)}</td>
+    <td>${cell(e.sts, e)}</td><td>${cell(e.fortuna, e)}</td><td>${cell(e.best, e)}${e.book ? `<br><span class="mut">${esc(e.book)}</span>` : ""}</td><td class="${ok(e) ? "hit" : "miss"}">${sgn(e.ev)}</td></tr>`).join("");
+  return `<details class="inj"><summary>🇵🇱 Kursy PL vs uczciwe: najbliżej ${["1", "X", "2"][b.i]} ${sgn(b.ev)} po podatku</summary><table>
+    <tr><th class="l"></th><th>Uczciwy</th><th>Opłaca się od</th><th>STS</th><th>Fortuna</th><th>Najlepszy PL</th><th>Po podatku</th></tr>${rows}</table>
+    <p class="note">Uczciwy = kurs Pinnacle bez marży. „Opłaca się od” = kurs, przy którym po podatku 12% zostaje co najmniej +${Math.round((D.model.value_edge ?? 0.02) * 100)}%. Zielony kurs = przekracza ten próg. Tu liczy się sama cena Pinnacle; „BRAK ZAKŁADU” wyżej używa prognozy aplikacji (Pinnacle + odrobina modelu), więc procent może się trochę różnić.</p></details>`;
+}
+// Kupon → „🇵🇱 Najbliżej value”: 5 wyników z najbliższych 48 h, w których najlepszy kurs PL jest najbliżej uczciwej ceny
+function plNear() {
+  const now = Date.now(), all = [];
+  for (const m of D.upcoming) {
+    if ((m.status !== "SCHEDULED" && m.status !== "TIMED") || new Date(m.date) - now > 48 * 3600e3) continue;
+    for (const e of plEdge(m) || []) if (e.best && e.p >= 0.08) all.push({ m, e });
+  }
+  if (!all.length) return "";
+  all.sort((a, b) => b.e.ev - a.e.ev);
+  const rows = all.slice(0, 5).map(({ m, e }) => `<tr><td class="l" style="white-space:normal;max-width:none">${esc(T(m.home).name)} – ${esc(T(m.away).name)} · <b>${["1", "X", "2"][e.i]}</b><br><span class="mut">${day(m.date)} ${time(m.date)} · ${esc(leagueName(m.comp))}</span></td>
+    <td>${e.need.toFixed(2)}</td><td><b>${e.best.toFixed(2)}</b><br><span class="mut">${esc(e.book || "")}</span></td><td>${e.sts ? e.sts.toFixed(2) : "–"} / ${e.fortuna ? e.fortuna.toFixed(2) : "–"}</td><td class="${e.ev >= (D.model.value_edge ?? 0.02) ? "hit" : "miss"}">${sgn(e.ev)}</td></tr>`).join("");
+  return `<div class="day">🇵🇱 Najbliżej value (kursy PL vs uczciwe)</div><div class="card"><table>
+    <tr><th class="l">Mecz · typ</th><th>Opłaca się od</th><th>Najlepszy PL</th><th>STS / Fortuna</th><th>Po podatku</th></tr>${rows}</table>
+    <p class="note">Wyniki z najbliższych 48 h, w których najlepszy kurs polskiego bukmachera jest najbliżej uczciwej ceny Pinnacle (bez marży). Na plus po podatku 12% trzeba kursu o ok. 16% wyższego od uczciwego – w praktyce zdarza się bardzo rzadko (1–10.12.2026: 0 z 399 wyników, najlepszy −9,5%). Czerwone = gra na minus.</p></div>`;
+}
 function warnRow(m) {
   return m.warn ? `<div class="stats">${m.warn.map(w => `<span class="miss">⚠️ ${WARN[w]}</span>`).join("")}</div>` : "";
 }
@@ -529,7 +563,7 @@ function upCard(m) {
         <span>Wynik <b>${esc(p.top_score)}</b></span>
         <span>Over 2.5 <b>${pct(p.p_over25)}</b></span>
         <span>BTTS <b>${pct(p.p_btts)}</b></span>${ouNote(m)}${modelNote(p)}${isDrawy(p) && !live && !L ? drawOddsNote(m) : ""}</div>` : ""}
-      ${oddsRow(m)}${betRow(m)}${warnRow(m)}${moreRow(m)}${bbRow(m)}${smRow(m)}
+      ${oddsRow(m)}${betRow(m)}${plRow(m)}${warnRow(m)}${moreRow(m)}${bbRow(m)}${smRow(m)}
       ${w ? `<div class="stats"><span>${WX(w.weather_code)} <b>${Math.round(w.temp_c)}°C</b></span>
         <span>💧 <b>${w.precip_mm.toFixed(1)} mm</b></span><span>💨 <b>${Math.round(w.wind_kmh)} km/h</b></span></div>` : ""}
       ${inj ? `<details class="inj"><summary>🩹 Nieobecni: ${inj}</summary>${injList(m.inj_home, m.home)}${injList(m.inj_away, m.away)}</details>` : ""}
@@ -918,7 +952,7 @@ function dayCoupon() {
   if (!C || !C.coupons.length) return `<div class="empty">Pierwszy kupon pojawi się po najbliższej aktualizacji danych.</div>`;
   const [last, ...rest] = C.coupons;
   const open = rest.filter(c => c.status === "pending"), past = rest.filter(c => c.status !== "pending" && c.status !== "none");
-  let h = couponCard(last, true) + bbToday();
+  let h = couponCard(last, true) + bbToday() + plNear();
   const copy = last.status === "pending" && (last.legs || []).some(l => l.date && new Date(l.date) > new Date());
   if (copy) h += `<div class="btns" style="margin:-2px 0 8px"><button class="btn" data-copyday="1">✍️ Przenieś do mojego kuponu</button></div>`;
   h += `<p class="note">Zasady: z meczów dnia kuponu (czas polski) wybieram do ${C.rules.legs} typów 1X2 o najwyższym prawdopodobieństwie (gdy pewny jest tylko jeden mecz – kupon z jednego typu, od ${C.rules.single_from ?? 15}:00), każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
