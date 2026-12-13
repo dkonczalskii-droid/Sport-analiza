@@ -95,7 +95,8 @@ CREATE TABLE IF NOT EXISTS pl_odds (
     sts_h REAL, sts_d REAL, sts_a REAL,      -- kurs STS (Mój kupon: kurs u bukmachera właściciela)
     sport TEXT, event_id TEXT,               -- wydarzenie w PropLine (do zapytania o rynki dodatkowe)
     fair_at TEXT,                            -- kiedy odczytano Pinnacle (fair_*); wiek świeżości liczony od tej chwili
-    plf_h REAL, plf_d REAL, plf_a REAL       -- uczciwe szanse z kursów polskich bukmacherów (propline.consensus)
+    plf_h REAL, plf_d REAL, plf_a REAL,      -- uczciwe szanse z kursów polskich bukmacherów (propline.consensus)
+    fortuna_h REAL, fortuna_d REAL, fortuna_a REAL   -- kurs Fortuny (porównanie STS / Fortuna z uczciwą ceną)
 );
 -- Rynki dodatkowe z PropLine (sources/propline_rynki.py): gole O/U, obie strzelą, podwójna szansa, rożne, kartki.
 -- Też tylko OSTATNI odczyt przed meczem. side: 0 = Over/Tak/1X, 1 = Under/Nie/12, 2 = X2.
@@ -138,7 +139,8 @@ def connect(path=DB_PATH):
                             "ou_best_u", "ou_cl_o", "ou_cl_u")),
                   ("predictions", ("m_home", "m_draw", "m_away", "blend_w", "model_version", "odds_h", "odds_d", "odds_a", "mkt_src")),
                   ("value_bets", ("model_version", "book")),
-                  ("pl_odds", ("sts_h", "sts_d", "sts_a", "sport", "event_id", "fair_at", "plf_h", "plf_d", "plf_a"))))
+                  ("pl_odds", ("sts_h", "sts_d", "sts_a", "sport", "event_id", "fair_at", "plf_h", "plf_d", "plf_a",
+                              "fortuna_h", "fortuna_d", "fortuna_a"))))
     return con
 
 

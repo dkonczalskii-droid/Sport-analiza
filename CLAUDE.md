@@ -238,6 +238,12 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   (nadpisywany; regulamin PropLine zabrania publikowania zbiorów, a gałąź `data` jest publiczna). Dziennik: sposób „pl” =
   najlepszy kurs PL × szansa Pinnacle bez marży − 1 ≥ `EDGE`; CLV wobec ostatniego odczytu Pinnacle (2 przebiegi
   dziennie, więc przybliżenie zamknięcia). `journal.scan` = jak często najlepszy kurs PL bije uczciwą cenę (brutto i po podatku).
+  Kursy PL vs uczciwe (od 11.12.2026, tylko w przeglądarce, `plEdge`/`plRow`/`plNear` w `dashboard_template.html`): przy
+  nadchodzącym meczu rozwijane „🇵🇱 Kursy PL vs uczciwe” (1/X/2: kurs uczciwy Pinnacle, „opłaca się od” = (1 + `value_edge`) /
+  (0,88 × p), STS, Fortuna, najlepszy PL, przewaga po podatku) i w zakładce Kupon „🇵🇱 Najbliżej value” (5 wyników z 48 h).
+  Kurs Fortuny zapisywany osobno (`pl_odds.fortuna_*`, `propline.SECOND_BOOK`), uczciwe szanse w `upcoming[].pl.fair`
+  (`dashboard.fresh_fair`, odczyt Pinnacle ≤ 36 h). Liczone z samej ceny Pinnacle (jak dziennik „pl”), nie z prognozy.
+  Na bazie 11.12.2026 (399 wyników z PL i Pinnacle): 0 na plus po podatku, najlepszy −9,5%; LV BET najczęściej najlepszy, marża STS ok. 6,6%.
   Rynki dodatkowe (`sources/propline_rynki.py`, tabela `pl_props`, od 5.12.2026): event odds (1 zapytanie na mecz,
   id wydarzenia w `pl_odds.event_id`), mecze z najbliższych `HOURS` = 60 h, najwyżej `MAX_CALLS` = 250 na przebieg.
   Klucze: totals, both_teams_to_score, double_chance, total_corners, total_cards (klucz odrzucony przez API – 400/422 –

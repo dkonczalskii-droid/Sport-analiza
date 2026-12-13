@@ -631,6 +631,10 @@ def test_propline():
     assert set(lat) == {10, 11} and lat[10]["best"] == [2.70, 3.30, 2.80] and lat[10]["book"] == ["sts", "fortuna_pl", "fortuna_pl"]
     assert abs(sum(lat[10]["fair"]) - 1) < 1e-9 and lat[10]["n_books"] == 2
     assert lat[10]["sts"] == [2.70, 3.20, 2.70] and lat[11]["sts"] == [1.85, 3.40, 4.00]   # kurs STS osobno (Mój kupon)
+    assert lat[10]["fortuna"] == [2.55, 3.30, 2.80] and lat[11]["fortuna"] is None   # Fortuna osobno (Kursy PL vs uczciwe)
+    from sportdata import dashboard as dsh
+    ff = dsh.fresh_fair(lat[10], now)
+    assert ff and abs(sum(ff) - 1) < 1e-9 and dsh.fresh_fair(lat[10], now + timedelta(hours=40)) is None
     # uczciwe szanse z kursów PL (średnia szans bez marży STS i Fortuny) i chwila odczytu Pinnacle
     exp = [sum(x) / 2 for x in zip(mdl.market_probs([2.70, 3.20, 2.70]), mdl.market_probs([2.55, 3.30, 2.80]))]
     assert all(abs(a - b / sum(exp)) < 1e-9 for a, b in zip(lat[10]["plfair"], exp))
