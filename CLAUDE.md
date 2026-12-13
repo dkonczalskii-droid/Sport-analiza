@@ -239,6 +239,12 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   (nadpisywany; regulamin PropLine zabrania publikowania zbiorów, a gałąź `data` jest publiczna). Dziennik: sposób „pl” =
   najlepszy kurs PL × szansa Pinnacle bez marży − 1 ≥ `EDGE`; CLV wobec ostatniego odczytu Pinnacle (2 przebiegi
   dziennie, więc przybliżenie zamknięcia). `journal.scan` = jak często najlepszy kurs PL bije uczciwą cenę (brutto i po podatku).
+  Kursy PL vs uczciwe (od 11.12.2026, tylko w przeglądarce, `plEdge`/`plRow`/`plNear` w `dashboard_template.html`): przy
+  nadchodzącym meczu rozwijane „🇵🇱 Kursy PL vs uczciwe” (1/X/2: kurs uczciwy Pinnacle, „opłaca się od” = (1 + `value_edge`) /
+  (0,88 × p), STS, Fortuna, najlepszy PL, przewaga po podatku) i w zakładce Kupon „🇵🇱 Najbliżej value” (5 wyników z 48 h).
+  Kurs Fortuny zapisywany osobno (`pl_odds.fortuna_*`, `propline.SECOND_BOOK`), uczciwe szanse w `upcoming[].pl.fair`
+  (`dashboard.fresh_fair`, odczyt Pinnacle ≤ 36 h). Liczone z samej ceny Pinnacle (jak dziennik „pl”), nie z prognozy.
+  Na bazie 11.12.2026 (399 wyników z PL i Pinnacle): 0 na plus po podatku, najlepszy −9,5%; LV BET najczęściej najlepszy, marża STS ok. 6,6%.
   Kursy pucharów z The Odds API (`sources/oddsapi.py`, od 11.12.2026, sekret `ODDS_API_KEY`, darmowy plan 500 kredytów/mies.):
   PropLine nie zwraca ok. 1/3 meczów LM/LE/LK. Tylko w pełnych przebiegach, 1 zapytanie (region eu, h2h = 1 kredyt) na rozgrywki,
   gdy w ciągu `DAYS` = 3 dni jest mecz bez świeżego Pinnacle (ok. 180 kredytów/mies.); poniżej `MIN_LEFT` = 20 kredytów nie pyta.
