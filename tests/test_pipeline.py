@@ -649,7 +649,8 @@ def test_propline():
     for ext, ours in (("Bilbao", ("Athletic Club", "Athletic")), ("Nijmegen", ("NEC", "NEC")),
                       ("Wolves", ("Wolverhampton Wanderers FC", "Wolverhampton")), ("OFI Crete", ("OFI Kreta", "OFI Kreta")),
                       ("Amed Sportif Faaliyetler", ("Amedspor", "Amedspor")), ("Erzurum BB", ("Erzurumspor", "Erzurumspor")),
-                      ("Istanbul Basaksehir", ("Buyuksehyr", "Buyuksehyr"))):
+                      ("Istanbul Basaksehir", ("Buyuksehyr", "Buyuksehyr")),
+                      ("1. FC Cologne", ("1. FC Köln", "1. FC Köln")), ("St. Truidense VV", ("VV Sint-Truiden", "Sint-Truiden"))):
         assert pr._same(ext, ours), ext
     assert not pr._same("Wolves", ("Millwall FC", "Millwall")) and not pr._same("Bilbao", ("Rayo Vallecano de Madrid", "Rayo"))
     # brak klucza i brak podmiany = krok pomijany; wszystkie ligi z błędem = wyjątek (żółte ostrzeżenie)

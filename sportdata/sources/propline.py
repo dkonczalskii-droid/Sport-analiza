@@ -43,6 +43,9 @@ _ALIASES = {
     "Bilbao": "Athletic Club", "Nijmegen": "NEC", "Wolves": "Wolverhampton", "OFI Crete": "OFI Kreta",
     "Amed Sportif Faaliyetler": "Amedspor", "Erzurum BB": "Erzurumspor",
     "Istanbul Basaksehir": "Buyuksehyr", "Basaksehir": "Buyuksehyr",
+    # przebiegi 14–15.12.2026
+    "1. FC Cologne": "1. FC Köln", "FC Cologne": "1. FC Köln", "Cologne": "1. FC Köln",
+    "St. Truidense VV": "Sint-Truiden", "St. Truidense": "Sint-Truiden", "Sint-Truidense VV": "Sint-Truiden",
 }
 ALIASES = {_norm(k): _norm(v) for k, v in _ALIASES.items()}
 KICKOFF_TOLERANCE = timedelta(hours=3)   # godzina meczu w PropLine vs w naszej bazie
