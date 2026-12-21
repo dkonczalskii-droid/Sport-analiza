@@ -4,7 +4,7 @@ import re
 import unicodedata
 from datetime import timedelta
 from .config import DOCS_DIR, LEAGUES, UPCOMING_DAYS, iso
-from . import markets as markets_mod, season as season_mod, odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats, kalibracja as kal_mod
+from . import markets as markets_mod, season as season_mod, odds as odds_mod, coupon as coupon_mod, value as value_mod, clv as clv_mod, journal as journal_mod, stats, kalibracja as kal_mod, eliminacja as elim_mod
 from .sources import propline, propline_rynki
 from .model import (outcome, score_probs, pick, draw_flag, DRAW_GAP, DRAW_FLAG, market_probs, market_probs2, version, VALUE_EDGE, VALUE_EDGE_GROSS, TAX, VALUE_ODDS,
                     TRUST_GAP, FEW_MATCHES, MODEL_NOTES, _dt)
@@ -107,6 +107,7 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
             d["pred"]["pick"] = pick(pr3)   # typ 1X2: X także przy wyrównanym meczu (model.DRAW_GAP)
             if draw_flag(pr3):
                 d["pred"]["draw"] = 1       # 🤝 „mecz remisowy” (model.DRAW_FLAG)
+            d["pred"]["elim"] = elim_mod.info(pr3)   # ✂️ eliminacja: skreślony wynik → podwójna szansa
             if p.get("m_home") is not None and p.get("blend_w", 1) < 1:
                 d["pred"]["model"] = [p["m_home"], p["m_draw"], p["m_away"]]   # sam model, przed łączeniem
                 d["pred"]["src"] = p.get("mkt_src")   # rynek w prognozie łączonej: pinnacle / pl / avg / sily
@@ -185,7 +186,7 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
     live = {"n": 0, "log_loss": 0.0, "brier": 0.0, "hits": 0,
             "market_n": 0, "model_ll_m": 0.0, "market_ll": 0.0,
             "draws": 0, "x_n": 0, "x_hits": 0, "x_exp": 0.0, "x_fav_hits": 0, "x_fav_exp": 0.0,
-            "flag_n": 0, "flag_draws": 0}
+            "flag_n": 0, "flag_draws": 0, "elim": elim_mod.new_live()}
     ll_pairs, versions = [], {}
     for m in con.execute("""SELECT m.home_goals hg, m.away_goals ag, p.* FROM predictions p
                             JOIN matches m ON m.id=p.match_id WHERE m.status='FINISHED' AND m.home_goals IS NOT NULL"""):
@@ -200,6 +201,7 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
             live["x_fav_hits"] += r == fav; live["x_fav_exp"] += probs[fav]
         if draw_flag(probs):
             live["flag_n"] += 1; live["flag_draws"] += r == 1
+        elim_mod.add_live(live["elim"], probs, r, hit)
         live["n"] += 1; live["log_loss"] += ll; live["brier"] += br
         live["hits"] += hit
         v = versions.setdefault(m["model_version"] or "", {"n": 0, "ll": 0.0, "hits": 0})
@@ -284,7 +286,7 @@ def build(con, model, backtest, now, problems=None, coupon_bt=None, warnings=Non
                "markets": {"meta": {k: {"name": v["name"], "icon": v["icon"], "r": v["r"]} for k, v in markets_mod.MARKETS.items()},
                            "backtest": stat.get("backtest")},
                "model": {"version": version(), "mu": model.mu, "home_adv": model.home_adv, "value_edge": VALUE_EDGE, "value_edge_gross": VALUE_EDGE_GROSS, "tax": TAX, "value_odds": VALUE_ODDS,
-                         "draw_gap": DRAW_GAP, "draw_flag": DRAW_FLAG,
+                         "draw_gap": DRAW_GAP, "draw_flag": DRAW_FLAG, "elim": elim_mod.meta(TAX),
                          "blend_w": (backtest or {}).get("blend", {}) and backtest["blend"]["w"]}}
     # drużyny z kalendarzem .ics (kalendarz.build w tym samym przebiegu) → przycisk 📅 na stronie drużyny
     payload["cal"] = sorted(int(f.stem) for f in (DOCS_DIR / "kalendarz").glob("*.ics") if f.stem.isdigit())

@@ -49,6 +49,7 @@ def test_all():
     out = dashboard.build(con, m, bt, now)
     html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     assert "/*__DATA__*/null" not in html and "Jan Kowalski" in html
+    assert '"elim":{"x":' in html and '"elim":{"hist"' in html   # ✂️ eliminacja: przy meczach i parametry
     # aplikacja na telefon (PWA): pliki muszą leżeć w docs/, bo workflow publikuje cały katalog
     assert 'rel="manifest"' in html and 'rel="apple-touch-icon"' in html and "sw.js" in html
     import json
@@ -1094,6 +1095,23 @@ def test_kalibracja():
     assert not dashboard.drift_warnings(None)
     print("✓ kontrola kalibracji wersji modelu")
 
+def test_eliminacja():
+    from sportdata import eliminacja as el
+    assert el.struck([0.6, 0.25, 0.15]) == 2 and el.struck([0.2, 0.3, 0.5]) == 0
+    i = el.info([0.7, 0.22, 0.08])
+    assert i["x"] == 2 and i["dc"] == 0 and abs(i["p"] - 0.92) < 1e-9 and i["h"] == el.HIST[1][1]   # 8% → przedział 8–12%
+    assert el.info([0.34, 0.33, 0.33])["h"] == el.HIST[-1][1]
+    assert el.DC_OF == {0: 2, 1: 1, 2: 0}
+    acc = el.new_live()
+    el.add_live(acc, [0.7, 0.2, 0.1], 0, True)     # skreślony 2, wynik 1 → trafiona, pewne skreślenie (< 12%)
+    el.add_live(acc, [0.5, 0.3, 0.2], 2, False)    # skreślony 2, wynik 2 → nietrafiona
+    assert acc["n"] == 2 and acc["hits"] == 1 and acc["single"] == 1 and acc["sure_n"] == 1 and acc["sure_hits"] == 1
+    assert abs(acc["exp"] - 1.7) < 1e-9
+    m = el.meta(0.12)
+    assert 1.13 < m["break_even"] < 1.14 and m["hist"][-1][0] is None
+    print("✓ eliminacja (skreślony wynik → podwójna szansa)")
+
+
 if __name__ == "__main__":
     test_leagues_file()
     test_csv_source()
@@ -1112,6 +1130,7 @@ if __name__ == "__main__":
     test_markets()
     test_finished_not_reverted()
     test_typ_remisu()
+    test_eliminacja()
     test_kalibracja()
     test_sily_z_kursow()
     print("OK")
