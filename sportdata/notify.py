@@ -15,7 +15,7 @@ import hashlib
 import os
 from datetime import datetime, timedelta, timezone
 from .config import LEAGUES, iso
-from .coupon import PL_TZ, LABELS
+from .coupon import PL_TZ, label as leg_label
 from . import ulubione, kalibracja
 from .model import pick
 
@@ -99,7 +99,7 @@ def morning(con, now, fav):
     c, legs = _coupon(con, loc.date().isoformat())
     if legs:
         parts.append(f"🎟️ Kupon dnia: kurs {c['odds']:.2f}, szansa {_pct(c['prob'])}\n".replace(".", ",") + "\n".join(
-            f"• {_local(l['utc_date']):%H:%M} {_names(l)}: {LABELS[l['market']][l['pick']]} @{l['odds']:.2f}".replace(".", ",")
+            f"• {_local(l['utc_date']):%H:%M} {_names(l)}: {leg_label(l['market'], l['pick'], l['line'] if 'line' in l.keys() else None)} @{l['odds']:.2f}".replace(".", ",")
             + (f" ({l['book']})" if "book" in l.keys() and l["book"] else "") for l in legs))
     elif c is not None:
         parts.append("🎟️ Dziś bez kuponu (za mało pewnych typów z kursami).")

@@ -479,8 +479,9 @@ def test_coupon():
     con.commit()
     run.predict_upcoming(con, mod, when, 0.05)
     book = odds.by_match(con)
-    assert coupon.best_pick([0.7, 0.2, 0.1], [1.15, 5, 9]) is None            # kurs za niski
-    assert coupon.best_pick([0.5, 0.3, 0.2], [1.9, 3, 4], [0.6, 0.4], [1.6, 2.3]) == ("OU", 0, 0.6, 1.6)
+    assert coupon.best_pick([("1X2", 0, 0.7, 1.15), ("1X2", 1, 0.2, 5), ("1X2", 2, 0.1, 9)]) is None   # kurs za niski
+    # wszystkie rynki: z typów p ≥ 55% i kurs ≥ 1,25 wygrywa najlepszy iloczyn szansa × kurs
+    assert coupon.best_pick([("1X2", 0, 0.5, 1.9), ("G", 0, 0.6, 1.6, 2.5), ("DC", 0, 0.8, 1.25), ("BTTS", 0, 0.6, 1.7)])[:2] == ("BTTS", 0)
     # kupon z jednego typu: tylko od SINGLE_FROM_HOUR (rano czekamy, czy dojdą kolejne mecze), 0 typów = brak
     one = [(1, ("1X2", 0, 0.6, 1.6))]
     assert coupon.choose(one) == one and coupon.choose(one, single=False) == [] and coupon.choose([]) == []
@@ -495,7 +496,7 @@ def test_coupon():
         assert c["status"] == "pending" and 1 <= len(legs) <= coupon.LEGS
         assert ups[5]["id"] not in {l["match_id"] for l in legs}
         assert {l["match_id"] for l in legs} <= day_ids                      # tylko mecze dnia kuponu
-        assert all(l["market"] == "1X2" and l["book"] in ("STS", "Fortuna") for l in legs)
+        assert all(l["book"] in ("STS", "Fortuna") for l in legs)
         assert all(l["prob"] >= coupon.MIN_PROB and l["odds"] >= coupon.MIN_ODDS for l in legs)
         assert abs(c["prob"] - __import__("math").prod(l["prob"] for l in legs)) < 1e-9
         # drugi przebieg tego samego dnia nie zmienia kuponu
@@ -510,6 +511,22 @@ def test_coupon():
         s = coupon.summary(con)
         assert s["stats"]["n"] == 1 and s["stats"]["won"] == 1 and abs(s["stats"]["profit"] - (c["odds"] - 1)) < 1e-9
     assert coupon.leg_won("OU", 1, 1, 1) and not coupon.leg_won("OU", 0, 1, 1) and coupon.leg_won("1X2", 1, 2, 2)
+    assert coupon.leg_won("DC", 0, 1, 1) and not coupon.leg_won("DC", 0, 0, 1) and coupon.leg_won("DC", 1, 0, 1)
+    assert coupon.leg_won("BTTS", 0, 1, 2) and coupon.leg_won("BTTS", 1, 0, 2) and not coupon.leg_won("BTTS", 1, 1, 1)
+    assert coupon.leg_won("G", 0, 2, 2, 3.5) and coupon.leg_won("G", 1, 0, 1, 1.5) and coupon.leg_won("G", 0, 1, 1, 2.0) is None
+    assert coupon.leg_won("SM:rozne", 0, 1, 1, 9.5, {"rozne": 11}) and coupon.leg_won("SM:rozne", 0, 1, 1, 9.5, None) is None
+    assert coupon.label("G", 1, 3.5) == "Under 3,5 goli" and coupon.label("DC", 2) == "X2 (podwójna szansa)"
+    # typy z rynków dodatkowych (pl_props): BTTS ze świeżym kursem PL, rożne bez kursu PL (tylko Pinnacle) odpadają
+    r0 = con.execute("SELECT p.* FROM predictions p WHERE match_id=?", (ups[0]["id"],)).fetchone()
+    stamp = (when - timedelta(hours=1)).isoformat(timespec="seconds")
+    pb = r0["p_btts"]
+    for side, pp in ((0, pb), (1, 1 - pb)):
+        con.execute("INSERT OR REPLACE INTO pl_props VALUES (?, 'btts', 0, ?, ?, ?, 'sts', NULL, NULL, ?)",
+                    (ups[0]["id"], side, stamp, round(0.97 / pp, 2), pp))
+        con.execute("INSERT OR REPLACE INTO pl_props VALUES (?, 'rozne', 9.5, ?, ?, NULL, NULL, NULL, 1.9, 0.5)",
+                    (ups[0]["id"], side, stamp))
+    opts = coupon.options(con, r0, None, None, when)
+    assert {o[0] for o in opts} == {"BTTS"} and all(o[5] == "STS" for o in opts)
     # mecz przełożony: typ zwrócony, kupon liczony bez niego
     assert coupon.payout([{"result": "void", "odds": 3.0}, {"result": "won", "odds": 1.5}]) == 1.5
     con.execute("INSERT INTO coupons VALUES ('2000-01-01', '2000-01-01', 'pending', 2.0, 0.4, NULL)")
