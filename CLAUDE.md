@@ -180,6 +180,17 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   (mirror, 10 lig, 2019–26, 1460 dni; p = Pinnacle bez marży), po podatku: obecny 2–3 typy −11,7% (kurs średni) / −4,1%
   (najlepszy), 1–3 typy −12,3% / −5,4% (szum), kupon w 85% dni zamiast 68%. Odrzucone: próg 53% (−12,5%) i 52% (−13,1%),
   gorsze przy każdym kursie; same pojedyncze typy −14,7%.
+  Wszystkie rynki (od 21.12.2026, prośba właściciela „nie tylko wygrana/przegrana”, `coupon.options`): typy ze świeżym (≤ 36 h)
+  kursem polskiego bukmachera – 1X2 (pl_odds), podwójna szansa, gole O/U (tylko linie x,5), obie strzelą, rożne i kartki
+  (pl_props; rożne/kartki wejdą same, gdy polski bukmacher je wystawi – na 21.12.2026 w PropLine tylko Pinnacle). Kody w
+  `coupon_legs.market`: 1X2, DC, BTTS, G (+ `line`), SM:rozne / SM:kartki (+ `line`), jak w Moim kuponie (`copyday`).
+  Szansa: 1X2 i DC z prognozy łączonej; G/BTTS/SM = uczciwa szansa rynku (Pinnacle bez marży, inaczej para kursów PL bez
+  marży), typ odpada, gdy model (Poisson z exp_*, p_btts, `markets.p_over` z `stat_predictions`) różni się o ≥ `TRUST_GAP`.
+  Z meczu typ o najlepszym p × kurs (p ≥ 55%, kurs ≥ 1,25), na kupon 3 najlepsze p × kurs (wcześniej najwyższe p – przy wielu
+  rynkach wybierałoby zawsze najniższy kurs). Rozliczenie: linia równa wynikowi = zwrot; rożne/kartki po `markets.by_match`,
+  bez statystyk `STATS_VOID_DAYS` = 7 dni po meczu = zwrot. CLV tylko dla 1X2/OU. Backtest (`coupon.backtest`) ma historię
+  kursów tylko 1X2 i O/U 2,5: na bazie 21.12.2026, 52 tyg.: stary (1X2, najwyższe p) 185 kuponów −8% (95% −25…+9%),
+  nowy (1X2 + O/U 2,5, p × kurs) 212 kuponów −23% (95% −40…−7%), 63 trafione przy 73,7 oczekiwanych – oba bez przewagi.
 - Mój kupon (od 5.12.2026, tylko w przeglądarce, `MY`/`myCoupon` w `dashboard_template.html`): przy nadchodzącym meczu
   przyciski 1 / X / 2 / O 2,5 / U 2,5 (zastępują wiersz kursów) dodają typ do własnego kuponu (jeden typ z meczu), pasek
   „🎟️ Mój kupon” nad menu, zakładka Kupon → „✍️ Mój kupon”. Kurs podpowiadany: najlepszy świeży kurs PL (`upcoming[].pl`

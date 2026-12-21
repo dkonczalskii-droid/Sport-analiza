@@ -120,6 +120,8 @@ def live(con, gap=LEAN_GAP):
     except Exception:   # baza bez tabel kuponu
         legs = []
     for r in legs:
+        if r["market"] not in ("1X2", "OU"):
+            continue   # kursów zamknięcia mamy tylko dla 1X2 i O/U 2,5 (pozostałe rynki kuponu bez CLV)
         res = {"won": r["odds"] - 1, "lost": -1.0}.get(r["result"])
         label = "1X2"[r["pick"]] if r["market"] == "1X2" else ("Over 2,5", "Under 2,5")[r["pick"]]
         add("coupon", r["match_id"], r["utc_date"], r["pick"], r["odds"], r["market"], label, res)

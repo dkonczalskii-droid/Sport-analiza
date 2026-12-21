@@ -955,8 +955,8 @@ function dayCoupon() {
   let h = couponCard(last, true) + bbToday() + plNear();
   const copy = last.status === "pending" && (last.legs || []).some(l => l.date && new Date(l.date) > new Date());
   if (copy) h += `<div class="btns" style="margin:-2px 0 8px"><button class="btn" data-copyday="1">✍️ Przenieś do mojego kuponu</button></div>`;
-  h += `<p class="note">Zasady: z meczów dnia kuponu (czas polski) wybieram do ${C.rules.legs} typów 1X2 o najwyższym prawdopodobieństwie (gdy pewny jest tylko jeden mecz – kupon z jednego typu, od ${C.rules.single_from ?? 15}:00), każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
-    Kurs = najlepszy świeży (≤ 36 h) kurs polskiego bukmachera (STS, Fortuna, Superbet, LV BET, Totalbet); przy typie widać, u którego. Do 3.12.2026 kurs był średnią rynku, a kupon mógł mieć też Over/Under. Kupon zapisuję raz dziennie i potem go nie zmieniam. Wyniki odświeżają się przy każdej aktualizacji danych (rano i wieczorem), nie w czasie rzeczywistym.</p>`;
+  h += `<p class="note">Zasady: z meczów dnia kuponu (czas polski) wybieram do ${C.rules.legs} typów ze wszystkich rynków z kursem polskiego bukmachera (1X2, podwójna szansa, gole Over/Under, obie strzelą; rożne i kartki, gdy polski bukmacher je wystawi) – z każdego meczu typ o najlepszym iloczynie szansa × kurs (gdy pewny jest tylko jeden mecz – kupon z jednego typu, od ${C.rules.single_from ?? 15}:00), każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
+    Kurs = najlepszy świeży (≤ 36 h) kurs polskiego bukmachera (STS, Fortuna, Superbet, LV BET, Totalbet); przy typie widać, u którego. Do 3.12.2026 kurs był średnią rynku, a kupon mógł mieć też Over/Under; od 3.12 do 21.12.2026 kupon brał tylko 1X2. Kupon zapisuję raz dziennie i potem go nie zmieniam. Wyniki odświeżają się przy każdej aktualizacji danych (rano i wieczorem), nie w czasie rzeczywistym.</p>`;
   if (open.length) h += `<div class="day">Jeszcze w grze</div><div class="grid">${open.map(c => couponCard(c, false)).join("")}</div>`;
   const s = C.stats, kpi = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
   h += `<div class="day">Bilans kuponów (stawka 1 j.)</div>`;
@@ -1515,9 +1515,9 @@ function myClick(b) {
     for (const l of last.legs) {
       const m = D.upcoming.find(x => x.id === l.match);
       if (!m || !myOpen(m)) continue;
-      const mk = l.market === "OU" ? "OU" : "1X2";
+      const mk = l.market;   // te same kody co w Moim kuponie: 1X2, OU, DC, BTTS, G (+ linia), SM:rozne/SM:kartki (+ linia)
       MY.slip = MY.slip.filter(x => x.id !== m.id);
-      MY.slip.push({ id: m.id, comp: m.comp, home: m.home, away: m.away, date: m.date, mk, pick: l.pick, odds: l.odds, book: l.book, src: l.book ? "pl" : "avg", prob: l.prob });
+      MY.slip.push({ id: m.id, comp: m.comp, home: m.home, away: m.away, date: m.date, mk, pick: l.pick, ...(l.line != null && mk !== "OU" ? { line: l.line } : {}), odds: l.odds, book: l.book, src: l.book ? "pl" : "avg", prob: l.prob });
     }
     MY.slip.sort((a, b) => a.date.localeCompare(b.date));
     S.cpView = "mine"; mySave(); scrollTo(0, 0); return true;
