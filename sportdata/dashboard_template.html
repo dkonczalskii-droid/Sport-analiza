@@ -525,6 +525,107 @@ function drawsToday(list) {
     „X opłaca się od” = kurs, przy którym remis daje po podatku 12% co najmniej ${Math.round((D.model.value_edge ?? 0.02) * 100)}% przewagi. Bukmacherzy zwykle płacą mniej, dlatego ✅ pojawi się rzadko; bez ✅ remis grany po kursie z tabeli historycznie tracił 12–20% stawki.${any ? " * szansa bez świeżego Pinnacle – próg tylko orientacyjny." : ""}</p></div>`;
 }
 
+// ===== ✂️ Eliminacja (eliminacja.py): skreślamy wynik 1X2 z najmniejszą szansą i typujemy dwa pozostałe =====
+// Archiwum 64 tys. meczów: zwykły typ trafia w ok. 50%, eliminacja w ok. 78%, a przy skreślonym wyniku < 12% w ok. 92%.
+// Kurs jest za to niski, a po podatku 12% wynik taki sam jak przy zwykłym typie (ok. −15%). Kupon z kursem < 1,14 przegrywa nawet po trafieniu.
+const X_LAB = ["1", "X", "2"];
+const EL = () => D.model.elim || null;
+function elimSpan(p) {
+  const e = p.elim; if (!e) return "";
+  return `<span title="Skreślam wynik z najmniejszą szansą i typuję dwa pozostałe (podwójna szansa). W nawiasie: jak często taka eliminacja wchodziła na 64 tys. meczów z historii.">✂️ Skreślam <b>${X_LAB[e.x]}</b> → typ <b>${DC_LAB[e.dc]}</b> · pewność <b>${pct(e.p)}</b> <span class="mut">(historia ${pct(e.h)})</span></span>`;
+}
+function elimDone(p, res) {
+  const e = p.elim; if (!e) return "";
+  const ok = e.x !== res;
+  return `<span class="${ok ? "hit" : "miss"}">✂️ ${ok ? "✓" : "✗"} eliminacja ${DC_LAB[e.dc]} (skreślony ${X_LAB[e.x]})</span>`;
+}
+// kandydaci z nierozpoczętych meczów listy: eliminacja (podwójna szansa) i najmocniejszy pewny rynek goli (uczciwa szansa Pinnacle ≥ goals_min)
+function elimLegs(list) {
+  const E = EL(), out = [];
+  if (!E) return out;
+  for (const m of list) {
+    const p = m.pred;
+    if (!p || !p.elim || !myOpen(m)) continue;
+    const q = pxGet(m, "dc", 0, p.elim.dc);
+    out.push({ m, mk: "DC", pick: p.elim.dc, prob: p.elim.p, hist: p.elim.h, odds: q?.[2] || null, book: q?.[3] || null, sts: q?.[4] || null,
+      lab: `${DC_LAB[p.elim.dc]} <span class="mut">(skreślam ${X_LAB[p.elim.x]})</span>`, sure: 1 - p.elim.p < E.sure });
+    // gole: z linii z szansą ≥ progu ta z najniższą szansą (najwyższy kurs)
+    const g = [[0.5, 0], [1.5, 0], [3.5, 1], [4.5, 1]].map(([ln, sd]) => ({ ln, sd, q: pxGet(m, "gole", ln, sd) }))
+      .filter(x => x.q && x.q[6] != null && x.q[6] >= E.goals_min).sort((a, b) => a.q[6] - b.q[6])[0];
+    if (g) out.push({ m, mk: "G", pick: g.sd, line: g.ln, prob: g.q[6], odds: g.q[2] || null, book: g.q[3] || null, sts: g.q[4] || null,
+      lab: `${g.sd ? "Under" : "Over"} ${n1(g.ln)} gola`, goal: true, sure: true });
+  }
+  return out;
+}
+const elimAdd = x => `${x.m.id}|${x.mk}|${x.pick}${x.line != null ? "|" + x.line : ""}`;
+function elimRow(x) {
+  const on = inSlip(x.m.id, x.mk, x.pick, x.line);
+  const od = x.odds ? `kurs PL <b>${x.odds.toFixed(2)}</b>${x.book ? ` (${esc(x.book)})` : ""}${x.sts && x.sts !== x.odds ? ` · STS ${x.sts.toFixed(2)}` : ""}` : `<span class="mut">brak kursu PL</span>`;
+  return `<div class="bbl"><div class="bbl-m">${esc(T(x.m.home).name)} – ${esc(T(x.m.away).name)} <span class="mut">${time(x.m.date)} · ${esc(leagueName(x.m.comp))}</span></div>
+    <div class="bbl-r"><div><b>${x.lab}</b><br><span class="mut">pewność <b>${pct(x.prob)}</b>${x.hist != null ? ` (historia ${pct(x.hist)})` : x.goal ? " (Pinnacle)" : ""} · ${od}</span></div>
+    <button class="pk ${on ? "on" : ""}" data-add="${elimAdd(x)}">${on ? "✓" : "➕"}</button></div></div>`;
+}
+// ☀️ Dziś: pewne skreślenia dnia
+function elimToday(list) {
+  const E = EL(), all = elimLegs(list);
+  if (!E || !all.length) return "";
+  const dc = all.filter(x => !x.goal).sort((a, b) => b.prob - a.prob), sure = dc.filter(x => x.sure);
+  const show = (sure.length >= 3 ? sure : dc.slice(0, 3)).slice(0, 8), goals = all.filter(x => x.goal).sort((a, b) => b.prob - a.prob).slice(0, 5);
+  return `<div class="day">✂️ Pewne skreślenia dnia</div><div class="card">
+    <div class="stats"><span>${sure.length ? `<b>${sure.length}</b> ${plural(sure.length)} ze skreślonym wynikiem poniżej ${pct(E.sure)} szans` : `Dziś żaden mecz nie ma wyniku poniżej ${pct(E.sure)} szans – najpewniejsze eliminacje`}</span></div>
+    ${show.map(elimRow).join("")}
+    ${goals.length ? `<div class="stats" style="margin-top:8px"><span>⚽ <b>Gole</b>: uczciwa szansa Pinnacle ≥ ${pct(E.goals_min)}</span></div>${goals.map(elimRow).join("")}` : ""}
+    <p class="note">Eliminacja = skreślam wynik z najmniejszą szansą i typuję dwa pozostałe (podwójna szansa). Na 64 tys. meczów z lat 2016–26 wchodziła w ${pct(E.hist_all[0])} meczów (zwykły typ ${pct(E.single_all)}),
+    a gdy skreślony wynik miał poniżej ${pct(E.sure)} szans – w ok. 92%. Kursy są za to niskie, więc po podatku 12% wynik jest taki sam jak przy zwykłym typie (ok. −15%):
+    to typy pewniejsze, nie bardziej opłacalne. Kupon z kursem łącznym poniżej ${E.break_even.toFixed(2).replace(".", ",")} przegrywa nawet po trafieniu.</p></div>`;
+}
+// 🎟️ Kupon: kupon pewny z eliminacji i pewnych goli – najwyższa szansa przy kursie łącznym ≥ safe_min_odds
+function safeCoupon() {
+  const E = EL();
+  if (!E) return "";
+  const today = new Date().toDateString();
+  const list = (D.upcoming || []).filter(m => new Date(m.date).toDateString() === today);
+  if (!list.some(m => m.pred && myOpen(m))) return "";
+  const best = new Map();   // z każdego meczu jeden typ: ten z kursem PL i najwyższą szansą
+  for (const x of elimLegs(list).filter(x => x.odds && x.prob >= E.safe_min_prob).sort((a, b) => b.prob - a.prob)) if (!best.has(x.m.id)) best.set(x.m.id, x);
+  const c = [...best.values()].slice(0, 10);
+  let pickC = null;
+  const tryC = legs => {
+    const odds = legs.reduce((a, x) => a * x.odds, 1), prob = legs.reduce((a, x) => a * x.prob, 1);
+    if (odds >= E.safe_min_odds - 1e-9 && (!pickC || prob > pickC.prob)) pickC = { legs, odds, prob };
+  };
+  for (let i = 0; i < c.length; i++) for (let j = i + 1; j < c.length; j++) {
+    tryC([c[i], c[j]]);
+    if (E.safe_legs >= 3) for (let k = j + 1; k < c.length; k++) tryC([c[i], c[j], c[k]]);
+  }
+  const head = `<div class="day">🛡️ Kupon pewny (eliminacja)</div>`;
+  if (!pickC) return head + `<div class="card note">Dziś nie da się złożyć kuponu pewnego: brak ${c.length < 2 ? "co najmniej dwóch meczów z typem o szansie ≥ " + pct(E.safe_min_prob) + " i kursem polskiego bukmachera" : "zestawu 2–" + E.safe_legs + " typów z kursem łącznym ≥ " + E.safe_min_odds.toFixed(2).replace(".", ",")}.
+    Niższego kursu nie proponuję, bo po podatku 12% kupon poniżej ${E.break_even.toFixed(2).replace(".", ",")} przegrywa nawet po trafieniu.</div>`;
+  const ev = pickC.prob * pickC.odds * TAXR() - 1;
+  return head + `<div class="card"><div class="cp-sum"><div><b>${pickC.odds.toFixed(2)}</b><span>kurs łączny (PL)</span></div><div><b>${pct(pickC.prob)}</b><span>szansa, że wejdzie</span></div>
+    <div><b class="${ev >= 0 ? "hit" : "miss"}">${signPct(ev)}</b><span>oczekiwany wynik po podatku</span></div></div>
+    ${pickC.legs.map(elimRow).join("")}
+    <p class="note">Z dzisiejszych meczów typy z największą szansą (eliminacja albo pewne gole, każdy z innego meczu), dobrane tak, by kurs łączny był ≥ ${E.safe_min_odds.toFixed(2).replace(".", ",")}.
+    Mniej więcej ${Math.max(1, Math.round(1 / (1 - pickC.prob)))}. taki kupon nie wchodzi. Na historii kupon z 3 eliminacji (szansa ≥ 80%) wchodził w ok. 76%, ale tracił ok. 20% po podatku –
+    jest pewniejszy od kuponu dnia, nie bardziej opłacalny. Nie jest zapisywany ani rozliczany w bilansie.</p>
+    <div class="btns"><button class="btn" data-safe="${pickC.legs.map(elimAdd).join(",")}">✍️ Przenieś do mojego kuponu</button></div></div>`;
+}
+// 📊 Model: eliminacja na żywo vs zwykły typ i tabela z archiwum
+function elimSection() {
+  const E = EL(), l = D.live && D.live.elim;
+  if (!E) return "";
+  const r = (a, n) => n ? pct(a / n) : "–", f1 = x => x.toFixed(1).replace(".", ",");
+  let prev = 0;
+  const rows = E.hist.map(([hi, rate, n]) => { const lab = hi == null ? `${Math.round(prev * 100)}% i więcej` : `${Math.round(prev * 100)}–${Math.round(hi * 100)}%`; prev = hi ?? prev; return `<tr><td class="l">${lab}</td><td>${n.toLocaleString("pl-PL")}</td><td><b>${pct(rate)}</b></td></tr>`; }).join("");
+  return `<div class="day">✂️ Eliminacja: skreślony wynik vs zwykły typ</div><div class="card">
+    ${l && l.n ? `<div class="kpis">${kpiE(`${l.hits} / ${l.n}`, `eliminacja trafiona (${r(l.hits, l.n)}, oczekiwano ${f1(l.exp)})`)}${kpiE(`${l.single} / ${l.n}`, `zwykły typ trafiony (${r(l.single, l.n)})`)}
+      ${l.sure_n ? kpiE(`${l.sure_hits} / ${l.sure_n}`, `pewne skreślenia &lt; ${pct(E.sure)} (${r(l.sure_hits, l.sure_n)}, oczekiwano ${f1(l.sure_exp)})`) : ""}</div>` : ""}
+    <table><tr><th class="l">Szansa skreślonego wyniku</th><th>Mecze (archiwum)</th><th>Eliminacja wchodziła</th></tr>${rows}</table>
+    <p class="note">Na żywo: prognozy zapisane przed meczem. Archiwum: 64 tys. meczów z 20 lig, 2016–26, szanse z kursów Pinnacle bez marży; zwykły typ ${pct(E.single_all)}, eliminacja ${pct(E.hist_all[0])}.
+    Wyniki „prawie niemożliwe” zdarzają się dokładnie tak często, jak mówią kursy (np. 5–8% szans → 6,6% meczów), więc eliminacja nie daje przewagi nad bukmacherem: po podatku 12% traci ok. 15–16%, tyle co zwykły typ.</p></div>`;
+}
+const kpiE = (v, k) => `<div class="card kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+
 function byDay(list, render) {
   let out = "", last = "";
   for (const m of list) {
@@ -559,6 +660,7 @@ function upCard(m) {
         ${L ? `<div><div class="score">${L.hs}</div><div class="score">${L.as}</div></div>` : ""}
         <div class="meta">${L ? liveTag(L) : live ? '<span class="tag">LIVE</span>' : time(m.date)}<br>${esc(leagueName(m.comp))}</div></div>
       ${p ? bar(p) + `<div class="stats">${pickRow(p)}
+        ${elimSpan(p)}
         <span>xG <b>${p.exp_home.toFixed(2)} – ${p.exp_away.toFixed(2)}</b></span>
         <span>Wynik <b>${esc(p.top_score)}</b></span>
         <span>Over 2.5 <b>${pct(p.p_over25)}</b></span>
@@ -580,7 +682,7 @@ function resCard(m) {
     if (p) {
       const pr = [p.p_home, p.p_draw, p.p_away], pick = pickOf(p), lab = ["1", "X", "2"][pick];
       const res = m.hg > m.ag ? 0 : m.hg === m.ag ? 1 : 2;
-      verdict = `<div class="stats"><span class="${pick === res ? "hit" : "miss"}">${pick === res ? `✓ trafiony typ ${lab}` : `✗ nietrafiony typ ${lab}`}</span>${isDrawy(p) ? `<span class="tag ${res === 1 ? "hit" : ""}">🤝 mecz remisowy${res === 1 ? " ✓" : ""}</span>` : ""}${pick === 1 ? (fv => `<span class="mut">typ faworyta ${["1", "X", "2"][fv]} byłby ${fv === res ? "✓" : "✗"}</span>`)(pr[0] >= pr[2] ? 0 : 2) : ""}
+      verdict = `<div class="stats"><span class="${pick === res ? "hit" : "miss"}">${pick === res ? `✓ trafiony typ ${lab}` : `✗ nietrafiony typ ${lab}`}</span>${isDrawy(p) ? `<span class="tag ${res === 1 ? "hit" : ""}">🤝 mecz remisowy${res === 1 ? " ✓" : ""}</span>` : ""}${pick === 1 ? (fv => `<span class="mut">typ faworyta ${["1", "X", "2"][fv]} byłby ${fv === res ? "✓" : "✗"}</span>`)(pr[0] >= pr[2] ? 0 : 2) : ""}${elimDone(p, res)}
         <span>szansa wyniku wg modelu <b>${pct(pr[res])}</b></span><span>xG <b>${p.exp_home.toFixed(1)}–${p.exp_away.toFixed(1)}</b></span></div>`;
       const v = m.value;
       if (v) verdict += `<div class="stats"><span class="${v.i === res ? "hit" : "miss"}">value ${["1", "X", "2"][v.i]} @ ${v.odds.toFixed(2)}: ${v.i === res ? `wygrany (+${(v.odds - 1).toFixed(2)} j.)` : "przegrany (−1 j.)"}</span></div>`;
@@ -619,6 +721,7 @@ function today() {
   h += liveNote();
   const other = liveOther();
   if (nowLive.length || other.length) h += `<div class="day">🔴 Na żywo</div><div class="grid">${nowLive.map(upCard).join("")}${other.map(liveCard).join("")}</div>`;
+  h += elimToday(pre.filter(m => m.status === "SCHEDULED" || m.status === "TIMED"));
   h += drawsToday(pre.filter(m => m.status === "SCHEDULED" || m.status === "TIMED"));
   if (pre.length) h += `<div class="day">Przed nami</div><div class="grid">${pre.map(upCard).join("")}</div>`;
   if (done.length || ended.length) h += `<div class="day">Zakończone</div><div class="grid">${ended.map(upCard).join("")}${done.map(resCard).join("")}</div>`;
@@ -815,6 +918,7 @@ function model() {
   if (l.market_n) {
     h += `<div class="kpis">${kpi(`${f3(l.model_ll_m)} / ${f3(l.market_ll)}` + (l.diff_ci ? `<span class="mut ci">różnica ${f3(l.model_ll_m - l.market_ll)} (${f3(l.diff_ci[0])}…${f3(l.diff_ci[1])})</span>` : ""), `log-loss prognoza / bukmacher (${l.market_n} meczów z kursami)`)}</div>`;
   }
+  h += elimSection();
   h += drawsSection();
   h += valueLive();
   h += journalSection();
@@ -952,7 +1056,7 @@ function dayCoupon() {
   if (!C || !C.coupons.length) return `<div class="empty">Pierwszy kupon pojawi się po najbliższej aktualizacji danych.</div>`;
   const [last, ...rest] = C.coupons;
   const open = rest.filter(c => c.status === "pending"), past = rest.filter(c => c.status !== "pending" && c.status !== "none");
-  let h = couponCard(last, true) + bbToday() + plNear();
+  let h = couponCard(last, true) + safeCoupon() + bbToday() + plNear();
   const copy = last.status === "pending" && (last.legs || []).some(l => l.date && new Date(l.date) > new Date());
   if (copy) h += `<div class="btns" style="margin:-2px 0 8px"><button class="btn" data-copyday="1">✍️ Przenieś do mojego kuponu</button></div>`;
   h += `<p class="note">Zasady: z meczów dnia kuponu (czas polski) wybieram do ${C.rules.legs} typów ze wszystkich rynków z kursem polskiego bukmachera (1X2, podwójna szansa, gole Over/Under, obie strzelą; rożne i kartki, gdy polski bukmacher je wystawi) – z każdego meczu typ o najlepszym iloczynie szansa × kurs (gdy pewny jest tylko jeden mecz – kupon z jednego typu, od ${C.rules.single_from ?? 15}:00), każdy z szansą ≥ ${pct(C.rules.min_prob)} i kursem ≥ ${C.rules.min_odds.toFixed(2)}, bez meczów z ⚠️.
@@ -1458,6 +1562,10 @@ function myClick(b) {
   const d = b.dataset;
   if (d.add) { const [id, mk, pk, ln] = d.add.split("|"); myToggle(Number(id), mk, Number(pk), ln != null ? Number(ln) : undefined); return true; }
   if (d.cpv) { S.cpView = d.cpv; S.myDel = null; return true; }
+  if (d.safe) {   // „kupon pewny” (eliminacja) → mój kupon
+    for (const x of d.safe.split(",")) { const [id, mk, pk, ln] = x.split("|"); const line = ln != null ? Number(ln) : undefined; if (!inSlip(Number(id), mk, Number(pk), line)) myToggle(Number(id), mk, Number(pk), line); }
+    S.cpView = "mine"; scrollTo(0, 0); return true;
+  }
   if (d.bbrisky) {   // „kupon ryzykowny” → mój kupon (kursy do wpisania ze STS)
     for (const x of d.bbrisky.split(",")) { const [id, pk] = x.split(":").map(Number); if (!inSlip(id, "BB", pk)) myToggle(id, "BB", pk); }
     S.cpView = "mine"; scrollTo(0, 0); return true;

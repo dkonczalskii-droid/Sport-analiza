@@ -141,6 +141,18 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   ROI X po podatku (średni kurs) zawsze ujemny (−12% w górnych 10%, każdy sezon −7…−20%). Cechy ponad kurs (Under, różnica sił,
   odsetek remisów ligi, „remisowość” drużyn, końcówka sezonu/środek tabeli, AH 0, wszystko razem): Δ log-loss ≤ 0,0001 (szum).
   Ligi „remisowe” (Serie B 32%, Segunda 30%) wyceniane poprawnie. Podwójna szansa i Under w meczach z wysokim p(X): −15…−17%.
+- Eliminacja (od 21.12.2026, pomysł właściciela „wyeliminujmy to, co się nie zdarzy”, `sportdata/eliminacja.py`): przy każdym meczu
+  skreślony wynik 1X2 z najmniejszą szansą (prognoza łączona) → typ podwójna szansa (skreślony 1 → X2, X → 12, 2 → 1X), „pewność” = 1 − p(skreślonego)
+  i trafność z archiwum dla tej grupy (`HIST`). W danych strony `pred.elim` {x, dc, p, h}, `live.elim` (na żywo vs zwykły typ, „pewne” < `SURE` 12%),
+  parametry w `model.elim`. Aplikacja (tylko w przeglądarce, `elimSpan`/`elimToday`/`safeCoupon`/`elimSection` w `dashboard_template.html`):
+  „✂️ Skreślam …” na karcie meczu i ✓/✗ przy wyniku, w zakładce Dziś „✂️ Pewne skreślenia dnia” (eliminacje < 12%, inaczej 3 najpewniejsze, plus gole
+  z uczciwą szansą Pinnacle ≥ `GOALS_MIN` 90%: Over 0,5/1,5, Under 3,5/4,5 – z linii ≥ 90% ta z najniższą szansą), w zakładce Kupon „🛡️ Kupon pewny”
+  (2–`SAFE_LEGS` typów z kursem PL z `px`, szansa ≥ 80%, każdy z innego meczu, najwyższa szansa łączna przy kursie łącznym ≥ `SAFE_MIN_ODDS` 1,30;
+  niezapisywany), w zakładce Model tabela i licznik na żywo. Test 21.12.2026 (archiwum football-data.co.uk 2016/17–2025/26, 20 lig, 64 379 meczów,
+  Pinnacle pre bez marży, kurs = średnia rynku złożona z 2 wyników, podatek 12%): zwykły typ 50,4% (kurs 2,00, ROI −15%), eliminacja 77,8% (kurs 1,23,
+  ROI −16%); skreślony < 8% → 94,6%, 8–12% → 90,7%, 12–16% → 85,9%; ogony skalibrowane (5–8% → 6,6%); gole też (Under 4,5 przy p ≥ 90% → 92,2%).
+  Kupony: 2 eliminacje p ≥ 88% → 89% trafień, kurs 1,05, ROI −18%. Kurs łączny < 1/0,88 ≈ 1,14 przegrywa nawet po trafieniu. Na żywo 1–20.12.2026
+  (384 mecze): zwykły typ 51%, eliminacja 80%. Pewniejsze typy, nie przewaga – modelu i kuponu dnia nie zmienia.
 - Value (od 1.12.2026, `sportdata/value.py`) = prognoza łączona × kurs odniesienia × 0,88 (podatek `TAX` 12%) − 1 ≥ `VALUE_EDGE` (2% po podatku, czyli ok. 16%
   przed: `VALUE_EDGE_GROSS`; od 2.12.2026, wcześniej 10% przed podatkiem = −3,2% po). Przy każdym nadchodzącym meczu
   `value.status` → `bet` w danych strony: „⛔ BRAK ZAKŁADU” z powodem (brak kursów / najlepsza przewaga po podatku).
