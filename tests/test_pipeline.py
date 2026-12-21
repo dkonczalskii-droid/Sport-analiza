@@ -457,7 +457,8 @@ def test_coupon():
     assert len(ups) == 6
     # kupon tworzony o 0:30 czasu polskiego w dniu pierwszego meczu (bierze tylko mecze tego dnia)
     first = datetime.fromisoformat(ups[0]["utc_date"].replace("Z", "+00:00"))
-    when = datetime.fromisoformat(coupon.pl_day(first)).replace(tzinfo=coupon.PL_TZ) + timedelta(minutes=30)
+    # w UTC, jak w produkcji: config.iso nie przelicza strefy, a mecze o 0:00 UTC (1:00 w Polsce) wypadałyby z prognoz
+    when = (datetime.fromisoformat(coupon.pl_day(first)).replace(tzinfo=coupon.PL_TZ) + timedelta(minutes=30)).astimezone(timezone.utc)
     day_ids = {r["id"] for r in ups if coupon.pl_day(datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00"))) == coupon.pl_day(when)}
     assert day_ids and all(coupon.pl_day(datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00"))) >= coupon.pl_day(when) for r in ups)
     for i, r in enumerate(ups):
