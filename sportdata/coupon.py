@@ -259,15 +259,31 @@ def make_today(con, model, now, book, ou_w=0.0):
 
 
 def settle(con, now):
-    """Rozlicza typy i kupony po wynikach z bazy. Zwraca liczbę rozliczonych kuponów."""
+    """Rozlicza typy i kupony po wynikach z bazy. Zwraca liczbę rozliczonych (albo poprawionych) kuponów.
+
+    Zwrot (void) bez wyniku dopiero `VOID_DAYS` dni po terminie meczu – także gdy mecz ma status przełożony/odwołany
+    albo chwilowo nie ma go w tabeli matches (wtedy liczy się dzień kuponu). Do 22.12.2026 zwrot był od razu, przez co
+    19.12 i 21.12 przegrane typy (mecz na chwilę zniknął z bazy, potem wrócił z wynikiem) dały „wygrane” kupony.
+    Typ zwrócony bez wyniku jest rozliczany ponownie, gdy wynik meczu się pojawi; kupon jest wtedy liczony od nowa."""
     ensure(con)
-    pending = con.execute("""SELECT l.day, l.match_id, l.market, l.pick, l.line, m.status, m.home_goals hg,
-                                    m.away_goals ag, m.utc_date FROM coupon_legs l LEFT JOIN matches m ON m.id=l.match_id
-                             WHERE l.result='pending'""").fetchall()
+    sql = """SELECT l.day, l.match_id, l.market, l.pick, l.line, l.result, m.status, m.home_goals hg,
+                    m.away_goals ag, m.utc_date FROM coupon_legs l LEFT JOIN matches m ON m.id=l.match_id
+             WHERE l.result=?"""
+    pending = con.execute(sql, ("pending",)).fetchall()
+    voided = [l for l in con.execute(sql, ("void",)).fetchall()
+              if l["status"] in ("FINISHED", "AWARDED") and l["hg"] is not None]
     stats = None
-    if any(l["market"].startswith("SM:") for l in pending):
+    if any(l["market"].startswith("SM:") for l in pending + voided):
         from . import markets as markets_mod
         stats = markets_mod.by_match(con)
+    resettled = set()
+    for leg in voided:   # wynik doszedł po zwrocie: rozlicz typ jeszcze raz (równy wynik na linii całkowitej zostaje zwrotem)
+        w = leg_won(leg["market"], leg["pick"], leg["hg"], leg["ag"], leg["line"], (stats or {}).get(leg["match_id"]))
+        if w is not None:
+            con.execute("UPDATE coupon_legs SET result=? WHERE day=? AND match_id=?",
+                        ("won" if w else "lost", leg["day"], leg["match_id"]))
+            resettled.add(leg["day"])
+    cutoff = now - timedelta(days=VOID_DAYS)
     for leg in pending:
         res = None
         if leg["status"] in ("FINISHED", "AWARDED") and leg["hg"] is not None:
@@ -277,14 +293,16 @@ def settle(con, now):
             elif not leg["market"].startswith("SM:") or (stats or {}).get(leg["match_id"]) or \
                     (leg["utc_date"] or "") < iso(now - timedelta(days=STATS_VOID_DAYS)):
                 res = "void"   # równy wynik na linii całkowitej albo brak statystyk 7 dni po meczu
-        elif leg["status"] in ("POSTPONED", "CANCELLED") or leg["utc_date"] is None or \
-                leg["utc_date"] < iso(now - timedelta(days=VOID_DAYS)):
-            res = "void"
+        elif leg["utc_date"] is not None and leg["utc_date"] < iso(cutoff):
+            res = "void"   # mecz bez wyniku (przełożony, odwołany) 3 dni po terminie
+        elif leg["utc_date"] is None and (leg["day"] or "") < cutoff.date().isoformat():
+            res = "void"   # meczu nie ma w bazie, a od dnia kuponu minęły 3 dni
         if res:
             con.execute("UPDATE coupon_legs SET result=? WHERE day=? AND match_id=?", (res, leg["day"], leg["match_id"]))
     done = 0
-    for c in con.execute("SELECT day FROM coupons WHERE status='pending'").fetchall():
-        legs = con.execute("SELECT result, odds FROM coupon_legs WHERE day=?", (c["day"],)).fetchall()
+    days = {c["day"] for c in con.execute("SELECT day FROM coupons WHERE status='pending'")} | resettled
+    for day in sorted(days):
+        legs = con.execute("SELECT result, odds FROM coupon_legs WHERE day=?", (day,)).fetchall()
         rs = [l["result"] for l in legs]
         if "lost" in rs:
             status = "lost"
@@ -293,7 +311,7 @@ def settle(con, now):
         else:
             status = "won" if "won" in rs else "void"
         con.execute("UPDATE coupons SET status=?, settled_at=? WHERE day=?",
-                    (status, now.isoformat(timespec="seconds"), c["day"]))
+                    (status, now.isoformat(timespec="seconds"), day))
         done += 1
     con.commit()
     return done

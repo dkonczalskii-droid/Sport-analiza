@@ -535,6 +535,21 @@ def test_coupon():
     con.execute("INSERT INTO coupon_legs (day, match_id, market, pick, odds, prob, result) VALUES ('2000-01-01', -5, '1X2', 0, 2.0, 0.4, 'pending')")
     coupon.settle(con, now)
     assert con.execute("SELECT status FROM coupons WHERE day='2000-01-01'").fetchone()[0] == "void"
+    # mecz chwilowo zniknął z bazy albo jest przełożony: bez zwrotu przed upływem VOID_DAYS (błąd z 19.12 i 21.12.2026)
+    mid = played[0]["id"]
+    hg, ag = played[0]["hg"], played[0]["ag"]
+    lose = 0 if hg < ag else 2   # typ, który przegrał
+    today = (now + timedelta(days=5)).date().isoformat()   # dzień bez innego kuponu w danych testowych
+    con.execute("INSERT INTO coupons VALUES (?, ?, 'pending', 2.0, 0.4, NULL)", (today, today))
+    con.execute("INSERT INTO coupon_legs (day, match_id, market, pick, odds, prob, result) VALUES (?, -6, '1X2', 0, 2.0, 0.4, 'pending')", (today,))
+    con.execute("INSERT INTO coupon_legs (day, match_id, market, pick, odds, prob, result) VALUES (?, ?, '1X2', ?, 1.5, 0.6, 'void')", (today, mid, lose))
+    coupon.settle(con, now)
+    assert con.execute("SELECT result FROM coupon_legs WHERE day=? AND match_id=-6", (today,)).fetchone()[0] == "pending"
+    # zwrócony typ, którego mecz ma już wynik, jest rozliczany ponownie, a kupon liczony od nowa
+    assert con.execute("SELECT result FROM coupon_legs WHERE day=? AND match_id=?", (today, mid)).fetchone()[0] == "lost"
+    assert con.execute("SELECT status FROM coupons WHERE day=?", (today,)).fetchone()[0] == "lost"
+    con.execute("DELETE FROM coupon_legs WHERE day=?", (today,))
+    con.execute("DELETE FROM coupons WHERE day=?", (today,))
     bt = coupon.backtest(played, now, 52)
     assert bt["days"] >= 0 and "n" in bt
     dashboard.build(con, mod, None, now, None, bt)
