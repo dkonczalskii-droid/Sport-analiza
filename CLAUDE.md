@@ -183,7 +183,9 @@ krokami w Safari na github.com (z bezpośrednimi linkami), po polsku.
   polskiego bukmachera z PropLine, bukmacher w `coupon_legs.book` (typy mogą być u różnych bukmacherów); mecz bez
   świeżego kursu PL nie trafia na kupon. Do 2026.12.4 kurs = „pre” (średnia rynku). Raz zapisany się nie zmienia;
   „none” (brak kuponu) jest ponawiany w kolejnym przebiegu. Rozliczenie w każdym przebiegu; mecz bez wyniku 3 dni po
-  terminie = zwrot (kurs 1). Backtest kuponu (`coupon.backtest`) zostaje na średniej „pre”
+  terminie = zwrot (kurs 1), także przy statusie przełożony/odwołany i gdy meczu chwilowo nie ma w `matches` (wtedy 3 dni
+  od dnia kuponu); zwrócony typ jest rozliczany ponownie, gdy wynik się pojawi (od 22.12.2026; wcześniej zwrot był od razu
+  i 19.12 oraz 21.12 przegrane kupony zapisały się jako wygrane). Backtest kuponu (`coupon.backtest`) zostaje na średniej „pre”
   z football-data.co.uk, tylko 1X2 (historii PropLine nie ma). Backtest 1.12.2026 (69 dni z kursami):
   26 trafionych przy 22,8 oczekiwanych, średni kurs 2,61, wynik −3,2 j. (−5% na kupon) – zgodnie z marżą, nie zysk.
   Kupon z jednego typu (od 9.12.2026, `MIN_LEGS` = 1): gdy zasady przepuszczają tylko jeden mecz, kupon ma jeden typ
