@@ -11,7 +11,8 @@ Ten plik opisuje stan obecny. Wyniki testów, powody decyzji i szczegóły dzia�
 ## Jak to działa
 - `.github/workflows/daily.yml`: 2 pełne przebiegi dziennie (5:17 i 22:43 UTC) i ręcznie (Run workflow) oraz 4 szybkie
   `--kursy` (10:05, 12:35, 15:05, 17:05 UTC): tylko kursy 1X2 z PropLine → prognozy, value, kupon, strona.
-  GitHub zwykle startuje harmonogram 30–90 min później.
+  GitHub zwykle startuje harmonogram 30–90 min później, a od 27.12.2026 nawet 3–10 h (kolejka po stronie GitHuba, kod tego
+  nie zmieni); ręczny start (`workflow_dispatch`) rusza od razu.
 - `python -m sportdata.run`: pobranie danych → model → prognozy → `docs/index.html` → GitHub Pages
   (https://dkonczalskii-droid.github.io/Sport-analiza/).
 - Baza SQLite **nie jest w gałęzi main**. Leży na gałęzi `data` (plik `sport.db`, force-push bez historii).
