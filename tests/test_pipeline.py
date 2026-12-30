@@ -451,10 +451,13 @@ def test_coupon():
     now = datetime.now(timezone.utc)
     played = run.finished_matches(con)
     mod = mdl.PoissonModel().fit(played, now)
-    # pierwsze nadchodzące mecze od jutra: kursy zgodne z modelem (bez ostrzeżeń); jeden z kursem za niskim
+    # pierwsze nadchodzące mecze od jutra: kursy zgodne z modelem (bez ostrzeżeń); jeden z kursem za niskim.
+    # Bez meczów o 0:00–0:59 czasu polskiego: kupon powstaje o 0:30, więc nie mają prognozy. Dane testowe zależą od godziny
+    # uruchomienia, przez co test padał ok. 10:00–10:59 UTC i blokował szybki przebieg (21–27.12.2026)
     start = coupon.pl_day(now + timedelta(days=1))
+    kick = lambda r: datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00")).astimezone(coupon.PL_TZ)
     ups = [r for r in con.execute("SELECT * FROM matches WHERE status='TIMED' ORDER BY utc_date")
-           if coupon.pl_day(datetime.fromisoformat(r["utc_date"].replace("Z", "+00:00"))) >= start][:6]
+           if coupon.pl_day(kick(r)) >= start and kick(r).hour >= 1][:6]
     assert len(ups) == 6
     # kupon tworzony o 0:30 czasu polskiego w dniu pierwszego meczu (bierze tylko mecze tego dnia)
     first = datetime.fromisoformat(ups[0]["utc_date"].replace("Z", "+00:00"))
